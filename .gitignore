@@ -22,3 +22,6 @@ csharp/.dotnet/
 *.ilk
 *.obj
 *.log
+package/staging/
+package/*.deb
+package/package-smoke.png

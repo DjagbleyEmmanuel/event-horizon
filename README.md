@@ -46,6 +46,23 @@ rust/run.sh --screenshot /tmp/frame.png --obs fall --dist 2 --fov 110 --cpu
 `--smoke N` runs the window for N seconds, prints a `SMOKE ...` line (frames, fps, disk phase,
 both clocks, render size, CPU flag) and exits; it is used for the interactive verification.
 
+## Debian package
+
+A single `.deb` bundles all four implementations, the local Python venv, the .NET 8 SDK and
+NuGet cache, docs, shared specs and screenshots:
+
+```bash
+/media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
+/media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.0_amd64.deb
+```
+
+It installs to `/opt/event-horizon` and adds launchers `event-horizon` (Rust),
+`event-horizon-rust`, `event-horizon-cpp`, `event-horizon-python` and
+`event-horizon-csharp` in `/usr/local/bin`. Installation was **not** performed here (no root);
+the archive integrity, control metadata, all four staged `--print-physics` runs and a staged
+CPU screenshot (shadow radius 228.26 px) were verified instead.
+
 ## Controls
 
 | Input | Action |
