@@ -3,6 +3,9 @@ rust/target/
 cpp/build/
 python/venv/
 python/.venv/
+csharp/dotnet/
+csharp/.nuget/
+csharp/.dotnet_home/
 csharp/bin/
 csharp/obj/
 csharp/.dotnet/
