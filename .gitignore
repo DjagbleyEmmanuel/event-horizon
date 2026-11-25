@@ -1,0 +1,21 @@
+# Build outputs
+rust/target/
+cpp/build/
+python/venv/
+python/.venv/
+csharp/bin/
+csharp/obj/
+csharp/.dotnet/
+**/__pycache__/
+*.pyc
+*.pyo
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.pdb
+*.ilk
+*.obj
+*.log
