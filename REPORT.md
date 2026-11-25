@@ -145,10 +145,12 @@ confirmed the disk orientation, reticle and both HUD panels.
 
 `--cpu` in every language starts the multithreaded CPU renderer (213×120 rayon / OpenMP /
 numba `prange` / `Parallel.For`, ≤150 steps), displays it linearly upscaled, keeps the disk
-phase and telemetry clocks advancing, and prints a `SMOKE ... cpu=1` line. The GPU retry
-button rebuilds the pipeline; shader/GL initialisation failures log the compiler output to
-stderr and leave the app on CPU (verified in all four screenshot paths by forcing GL/GPU
-initialisation off).
+phase and telemetry clocks advancing, and prints a `SMOKE ... cpu=1` line. All four apps also
+implement automatic fallback: a GPU pipeline/GL initialisation or render exception is logged
+to stderr and switches to CPU, and the "GPU mode" button rebuilds the pipeline. Only the
+`--cpu` forced path was deliberately exercised; a corrupted-shader failure was not injected.
+(The Python headless run did exercise the fallback once, after an early moderngl API error,
+and produced a valid CPU screenshot.)
 
 ## Known issues / limitations
 
