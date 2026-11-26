@@ -95,11 +95,11 @@ void main() {
         if (diskOn > .5 && thick > .01 && testSky < .5) {
             float rr = length(p.xz), H = thick * rr * .45 + .05, y2 = p.y / H;
             if (rr > rin * .7 && rr < rout && abs(y2) < 3.) {
-                float om = sqrt(.5 / (rr * rr * rr)), a2 = atan(p.z, p.x) - ph * om;
+                float om = sqrt(.5 / (rr * rr * rr)), a2 = atan(p.z, p.x) + ph * om;
                 float n = fbm(vec3(rr * cos(a2) * 1.2, p.y * 2.5, rr * sin(a2) * 1.2));
                 float dn = exp(-y2 * y2) * smoothstep(rin * .7, rin + .6, rr) * (1. - smoothstep(rout * .5, rout, rr)) * (.4 + 1.2 * n);
                 float Tm = pow(rin / rr, .75), vk = min(sqrt(.5 / rr), .9);
-                vec3 vel = vec3(-p.z, 0., p.x) / rr;
+                vec3 vel = vec3(p.z, 0., -p.x) / rr;
                 float sh = mix(1., sqrt(1. - vk * vk) / (1. + vk * dot(vel, vn)), dop) * sqrt(max(1. - 1. / rr, .03));
                 vec3 em = bb(tK * Tm * sh) * pow(sh, 4.) * Tm * Tm * br * 2.8;
                 float al = 1. - exp(-dn * dt * 1.6);
@@ -110,17 +110,17 @@ void main() {
         if (diskOn > .5 && thick < .01 && p.y * pn.y < 0. && testSky < .5) {
             vec3 hp = mix(p, pn, p.y / (p.y - pn.y)); float rr = length(hp.xz);
             if (rr > rh && rr < rout) {
-                float om = sqrt(.5 / (rr * rr * rr)), a2 = atan(hp.z, hp.x) - ph * om;
+                float om = sqrt(.5 / (rr * rr * rr)), a2 = atan(hp.z, hp.x) + ph * om;
                 vec2 q = rr * vec2(cos(a2), sin(a2));
                 float n = fbm(vec3(q * 1.6, .3)), bd = n3(vec3(rr * 7., 0., 2.));
                 float dens = mix(.22 * exp(min(rr - rin, 0.) * 2.), 1., smoothstep(rin, rin + .5, rr))
                            * (1. - smoothstep(rout * .55, rout, rr)) * (.35 + 1.1 * n) * (.7 + .6 * bd);
                 float Tm = pow(rin / rr, .75) * pow(1. - sqrt(min(rin / rr, 1.)) + .03, .25) * 2.05;
                 float vk = min(sqrt(.5 / rr), .8);
-                vec3 vel = vec3(-hp.z, 0., hp.x) / rr;
+                vec3 vel = vec3(hp.z, 0., -hp.x) / rr;
                 float D = sqrt(1. - vk * vk) / (1. + vk * dot(vel, vn));
                 float sh = mix(1., D, dop) * sqrt(max(1. - 1. / rr, .03));
-                vec2 hc = 5. * vec2(cos(ph * .0632), sin(ph * .0632));
+                vec2 hc = 5. * vec2(cos(ph * .0632), -sin(ph * .0632));
                 vec3 em = bb(tK * Tm * sh) * pow(sh, 4.) * Tm * Tm * br * 2.6 * (.6 + .8 * n)
                         * (1. + hs * 5. * exp(-dot(hp.xz - hc, hp.xz - hc) / .5));
                 if (view > .5) {

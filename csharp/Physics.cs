@@ -58,7 +58,7 @@ internal static class Physics
         {
             double b = Math.Min(0.9, Math.Sqrt(0.5 / Math.Max(r - 1.0, 0.3)));
             double l = Math.Max(1e-9, Math.Sqrt(x * x + z * z));
-            return (-z / l * b, 0.0, x / l * b);
+            return (z / l * b, 0.0, -x / l * b);
         }
         double bf = Math.Min(0.98, Math.Sqrt(1.0 / r));
         return (-x / r * bf, -y / r * bf, -z / r * bf);

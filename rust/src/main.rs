@@ -1,6 +1,8 @@
 mod app;
+mod checks;
 mod cpu;
 mod gpu;
+mod kerr;
 mod params;
 mod physics;
 
@@ -58,6 +60,9 @@ struct Cli {
     cpu: bool,
     #[arg(long)]
     print_physics: bool,
+    /// Run the f64 Kerr reference checks (section 13)
+    #[arg(long)]
+    kerr_checks: bool,
     #[arg(long, default_value_t = 6.63)]
     log_mass: f32,
     #[arg(long, default_value_t = 6500.0)]
@@ -266,6 +271,10 @@ fn run_screenshot(cli: &Cli) -> Result<()> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+
+    if cli.kerr_checks {
+        std::process::exit(if checks::run_all() == 0 { 0 } else { 1 });
+    }
 
     if cli.print_physics {
         let ok = print_physics_table();

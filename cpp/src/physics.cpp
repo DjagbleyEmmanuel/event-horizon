@@ -77,9 +77,9 @@ void observer_beta(ObserverMode obs, const double pos[3], double out[3]) {
         case ObserverMode::Orbiting: {
             const double b = std::min(0.9, std::sqrt(0.5 / std::max(r - 1.0, 0.3)));
             const double l = std::max(1e-9, std::sqrt(pos[0] * pos[0] + pos[2] * pos[2]));
-            out[0] = -pos[2] / l * b;
+            out[0] = pos[2] / l * b;
             out[1] = 0.0;
-            out[2] = pos[0] / l * b;
+            out[2] = -pos[0] / l * b;
             break;
         }
         case ObserverMode::FreeFall: {

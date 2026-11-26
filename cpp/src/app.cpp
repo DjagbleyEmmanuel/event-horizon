@@ -155,7 +155,7 @@ void App::try_gpu_retry() {
 void App::update_simulation(float dt) {
     auto& s = state_;
     if (s.observer == ObserverMode::Orbiting) {
-        s.yaw -= dt * s.rotation * 0.5f * std::sqrt(0.5f / std::pow(s.dist, 3.0f));
+        s.yaw += dt * s.rotation * 0.5f * std::sqrt(0.5f / std::pow(s.dist, 3.0f));
     } else if (s.auto_orbit) {
         s.yaw += 0.06f * dt;
     }

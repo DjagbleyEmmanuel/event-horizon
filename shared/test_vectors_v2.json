@@ -1,0 +1,42 @@
+{
+  "tolerances": {
+    "T1_gradients_relative": 1e-7,
+    "T2_dLz": 1e-6,
+    "T2_H": 1e-8,
+    "T3_deflection_relative": 0.01,
+    "T4_critical_relative": 1e-3,
+    "T5_hausdorff_fraction_f64": 0.005,
+    "T5_hausdorff_fraction_gpu": 0.015,
+    "T7_ring_ratio": [19, 27],
+    "T9_shadow_relative": 0.01,
+    "T10_outline_px": 0.3,
+    "T10_order_fraction": 0.005,
+    "T11_period_relative": 0.05,
+    "T11_echo_M": [8, 60],
+    "T12_redshift_relative": 1e-6,
+    "T13_gpu_cpu_mean": 0.04,
+    "T13_gpu_cpu_ring_mean": 0.08,
+    "T14_cross_language_mean": 0.04,
+    "T15_progressive_vs_ssaa_mean": 0.02
+  },
+  "expected": {
+    "critical_impact_M": 5.196152422706632,
+    "weak_deflection_b500_rad": 0.008,
+    "ring_ratio_e_pi": 23.140692632779267,
+    "orbital_period_r6_a06_M": 96.10000000000001,
+    "horizon_rs": {"a0": 1.0, "a06": 0.8366600265340756, "a0998": 0.5316069606530954},
+    "isco_rs": {"a0": 3.0, "a06": 2.3597048250242436, "a0998": 0.6184853283624754}
+  },
+  "states": {
+    "gpu_reference": {"a": 0.6, "pitch": 0.3, "dist": 14, "time": 25, "seed": 1},
+    "cross_language": {"a": 0.6, "pitch": 0.3, "dist": 14},
+    "shadow": {"a": 0, "pitch": 1.5, "dist": 14, "test_sky": true},
+    "outline": {"a": [0.6, 0.9, 0.998], "theta_deg": [30, 60, 90], "dist_m": 2000, "fov_deg": 0.4}
+  },
+  "phase0": {
+    "vel_app": "(z,0,-x)/r",
+    "pattern_phase": "a2=atan2(z,x)+ph*om",
+    "doppler_bright_side": "left in edge-on view",
+    "spin_flatten_side": "approaching (left) side"
+  }
+}

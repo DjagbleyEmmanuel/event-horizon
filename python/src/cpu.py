@@ -184,7 +184,7 @@ def _render(out, cw, ch, cam, fwd, rt, up, f, bv, bm, steps, rh, rin, spin,
                     rr = math.sqrt(hpx * hpx + hpz * hpz)
                     if rr > rh and rr < rout:
                         om = math.sqrt(0.5 / (rr * rr * rr))
-                        a2 = math.atan2(hpz, hpx) - ph * om
+                        a2 = math.atan2(hpz, hpx) + ph * om
                         qx, qz = rr * math.cos(a2), rr * math.sin(a2)
                         n = fbm(qx * 1.6, 0.3, qz * 1.6)
                         bd = n3(rr * 7.0, 0.0, 2.0)
@@ -196,11 +196,11 @@ def _render(out, cw, ch, cam, fwd, rt, up, f, bv, bm, steps, rh, rin, spin,
                             * (1.0 - s1) * (0.35 + 1.1 * n) * (0.7 + 0.6 * bd)
                         tm = (rin / rr) ** 0.75 * (1.0 - math.sqrt(min(rin / rr, 1.0)) + 0.03) ** 0.25 * 2.05
                         vk = min(math.sqrt(0.5 / rr), 0.8)
-                        veldot = (-hpz * vnx + hpx * vnz) / rr
+                        veldot = (hpz * vnx - hpx * vnz) / rr
                         d = math.sqrt(1.0 - vk * vk) / (1.0 + vk * veldot)
                         sh = (1.0 + (d - 1.0) * dop) * math.sqrt(max(1.0 - 1.0 / rr, 0.03))
                         hcx = 5.0 * math.cos(ph * 0.0632)
-                        hcz = 5.0 * math.sin(ph * 0.0632)
+                        hcz = -5.0 * math.sin(ph * 0.0632)
                         if hotspot_on:
                             hd2 = (hpx - hcx) ** 2 + (hpz - hcz) ** 2
                             hs = 1.0 + 5.0 * math.exp(-hd2 / 0.5)

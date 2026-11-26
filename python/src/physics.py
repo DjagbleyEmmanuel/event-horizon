@@ -67,7 +67,7 @@ def observer_beta(obs: int, pos) -> tuple[float, float, float]:
     if obs == ORBITING:
         b = min(0.9, math.sqrt(0.5 / max(r - 1.0, 0.3)))
         l = max(1e-9, math.sqrt(pos[0] ** 2 + pos[2] ** 2))
-        return (-pos[2] / l * b, 0.0, pos[0] / l * b)
+        return (pos[2] / l * b, 0.0, -pos[0] / l * b)
     b = min(0.98, math.sqrt(1.0 / r))
     return (-pos[0] / r * b, -pos[1] / r * b, -pos[2] / r * b)
 

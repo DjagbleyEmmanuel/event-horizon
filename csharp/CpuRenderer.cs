@@ -159,17 +159,17 @@ internal static class CpuRenderer
                         if (rr > rh && rr < rout)
                         {
                             float om = MathF.Sqrt(0.5f / (rr * rr * rr));
-                            float a2 = MathF.Atan2(hp.Z, hp.X) - ph * om;
+                            float a2 = MathF.Atan2(hp.Z, hp.X) + ph * om;
                             float n = Fbm(new V3(rr * MathF.Cos(a2) * 1.6f, 0.3f, rr * MathF.Sin(a2) * 1.6f));
                             float bd = N3(new V3(rr * 7.0f, 0.0f, 2.0f));
                             float dens = MixF(0.22f * MathF.Exp(MathF.Min(rr - rin, 0.0f) * 2.0f), 1.0f, Smooth(rin, rin + 0.5f, rr))
                                        * (1.0f - Smooth(rout * 0.55f, rout, rr)) * (0.35f + 1.1f * n) * (0.7f + 0.6f * bd);
                             float tm = MathF.Pow(rin / rr, 0.75f) * MathF.Pow(1.0f - MathF.Sqrt(MathF.Min(rin / rr, 1.0f)) + 0.03f, 0.25f) * 2.05f;
                             float vk = MathF.Min(MathF.Sqrt(0.5f / rr), 0.8f);
-                            V3 vel = new V3(-hp.Z, 0.0f, hp.X) / rr;
+                            V3 vel = new V3(hp.Z, 0.0f, -hp.X) / rr;
                             float d = MathF.Sqrt(1.0f - vk * vk) / (1.0f + vk * vel.Dot(vn));
                             float sh = MixF(1.0f, d, dop) * MathF.Sqrt(MathF.Max(1.0f - 1.0f / rr, 0.03f));
-                            V3 hc = new V3(MathF.Cos(ph * 0.0632f), 0.0f, MathF.Sin(ph * 0.0632f)) * 5.0f;
+                            V3 hc = new V3(MathF.Cos(ph * 0.0632f), 0.0f, -MathF.Sin(ph * 0.0632f)) * 5.0f;
                             V3 hd = new V3(hp.X - hc.X, 0.0f, hp.Z - hc.Z);
                             float hs = hotspot ? 1.0f + 5.0f * MathF.Exp(-hd.Dot(hd) / 0.5f) : 1.0f;
                             V3 em = Bb(tk * tm * sh) * (MathF.Pow(sh, 4.0f) * tm * tm * br * 2.6f * (0.6f + 0.8f * n) * hs);

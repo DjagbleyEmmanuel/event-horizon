@@ -600,7 +600,7 @@ impl eframe::App for App {
 
         // --- state update ------------------------------------------------
         if self.state.observer == ObserverMode::Orbiting {
-            self.state.yaw -= dt
+            self.state.yaw += dt
                 * self.state.rotation
                 * 0.5
                 * (0.5 / self.state.dist.powi(3)).sqrt();

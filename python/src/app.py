@@ -129,7 +129,7 @@ class App:
     def update_simulation(self, dt):
         s = self.state
         if s.observer == physics.ORBITING:
-            s.yaw -= dt * s.rotation * 0.5 * math.sqrt(0.5 / max(s.dist ** 3, 1e-6))
+            s.yaw += dt * s.rotation * 0.5 * math.sqrt(0.5 / max(s.dist ** 3, 1e-6))
         elif s.auto_orbit:
             s.yaw += 0.06 * dt
         self.phase += dt * s.rotation * 0.5

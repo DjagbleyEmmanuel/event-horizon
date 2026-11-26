@@ -182,7 +182,7 @@ internal sealed class App
     {
         var s = _state;
         if (s.Observer == ObserverMode.Orbiting)
-            s.Yaw -= dt * s.Rotation * 0.5f * MathF.Sqrt(0.5f / MathF.Pow(s.Dist, 3.0f));
+            s.Yaw += dt * s.Rotation * 0.5f * MathF.Sqrt(0.5f / MathF.Pow(s.Dist, 3.0f));
         else if (s.AutoOrbit) s.Yaw += 0.06f * dt;
         _phase += dt * s.Rotation * 0.5f;
         _tau += dt * Physics.ClockRate(s.Observer, s.Dist);

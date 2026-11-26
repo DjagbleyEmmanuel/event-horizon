@@ -60,7 +60,7 @@ pub fn observer_beta(obs: ObserverMode, pos: [f64; 3]) -> [f64; 3] {
         ObserverMode::Orbiting => {
             let b = (0.5 / (r - 1.0).max(0.3)).sqrt().min(0.9);
             let l = (pos[0] * pos[0] + pos[2] * pos[2]).sqrt().max(1e-9);
-            [-pos[2] / l * b, 0.0, pos[0] / l * b]
+            [pos[2] / l * b, 0.0, -pos[0] / l * b]
         }
         ObserverMode::FreeFall => {
             let b = (1.0 / r).sqrt().min(0.98);

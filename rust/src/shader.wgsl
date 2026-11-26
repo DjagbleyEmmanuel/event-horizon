@@ -159,12 +159,12 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let y2 = p.y / H;
             if (rr > rin * 0.7 && rr < rout && abs(y2) < 3.0) {
                 let om = sqrt(0.5 / (rr * rr * rr));
-                let a2 = atan2(p.z, p.x) - u.p0.x * om;
+                let a2 = atan2(p.z, p.x) + u.p0.x * om;
                 let n = fbm(vec3<f32>(rr * cos(a2) * 1.2, p.y * 2.5, rr * sin(a2) * 1.2));
                 let dn = exp(-y2 * y2) * smoothstep(rin * 0.7, rin + 0.6, rr) * (1.0 - smoothstep(rout * 0.5, rout, rr)) * (0.4 + 1.2 * n);
                 let Tm = pow(rin / rr, 0.75);
                 let vk = min(sqrt(0.5 / rr), 0.9);
-                let vel = vec3<f32>(-p.z, 0.0, p.x) / rr;
+                let vel = vec3<f32>(p.z, 0.0, -p.x) / rr;
                 let sh = mix(1.0, sqrt(1.0 - vk * vk) / (1.0 + vk * dot(vel, vn)), u.p1.x) * sqrt(max(1.0 - 1.0 / rr, 0.03));
                 let em = bb(u.p0.z * Tm * sh) * pow(sh, 4.0) * Tm * Tm * u.p0.w * 2.8;
                 let al = 1.0 - exp(-dn * dt * 1.6);
@@ -178,7 +178,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
             let rr = length(hp.xz);
             if (rr > rh && rr < rout) {
                 let om = sqrt(0.5 / (rr * rr * rr));
-                let a2 = atan2(hp.z, hp.x) - u.p0.x * om;
+                let a2 = atan2(hp.z, hp.x) + u.p0.x * om;
                 let q = rr * vec2<f32>(cos(a2), sin(a2));
                 let n = fbm(vec3<f32>(q * 1.6, 0.3));
                 let bd = n3(vec3<f32>(rr * 7.0, 0.0, 2.0));
@@ -186,10 +186,10 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
                     * (1.0 - smoothstep(rout * 0.55, rout, rr)) * (0.35 + 1.1 * n) * (0.7 + 0.6 * bd);
                 let Tm = pow(rin / rr, 0.75) * pow(1.0 - sqrt(min(rin / rr, 1.0)) + 0.03, 0.25) * 2.05;
                 let vk = min(sqrt(0.5 / rr), 0.8);
-                let vel = vec3<f32>(-hp.z, 0.0, hp.x) / rr;
+                let vel = vec3<f32>(hp.z, 0.0, -hp.x) / rr;
                 let D = sqrt(1.0 - vk * vk) / (1.0 + vk * dot(vel, vn));
                 let sh = mix(1.0, D, u.p1.x) * sqrt(max(1.0 - 1.0 / rr, 0.03));
-                let hc = 5.0 * vec2<f32>(cos(u.p0.x * 0.0632), sin(u.p0.x * 0.0632));
+                let hc = 5.0 * vec2<f32>(cos(u.p0.x * 0.0632), -sin(u.p0.x * 0.0632));
                 var em = bb(u.p0.z * Tm * sh) * pow(sh, 4.0) * Tm * Tm * u.p0.w * 2.6 * (0.6 + 0.8 * n)
                     * (1.0 + u.p3.w * 5.0 * exp(-dot(hp.xz - hc, hp.xz - hc) / 0.5));
                 if (u.p4.y > 0.5) {

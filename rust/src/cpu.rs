@@ -281,7 +281,7 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
                     let rr = (hp.x * hp.x + hp.z * hp.z).sqrt();
                     if rr > rh && rr < rout {
                         let om = (0.5 / (rr * rr * rr)).sqrt();
-                        let a2 = hp.z.atan2(hp.x) - ph * om;
+                        let a2 = hp.z.atan2(hp.x) + ph * om;
                         let qx = rr * a2.cos();
                         let qz = rr * a2.sin();
                         let n = fbm(V3::new(qx * 1.6, 0.3, qz * 1.6));
@@ -294,10 +294,10 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
                             * (1.0 - (rin / rr).min(1.0).sqrt() + 0.03).powf(0.25)
                             * 2.05;
                         let vk = (0.5 / rr).sqrt().min(0.8);
-                        let vel = V3::new(-hp.z, 0.0, hp.x) / rr;
+                        let vel = V3::new(hp.z, 0.0, -hp.x) / rr;
                         let d = (1.0 - vk * vk).sqrt() / (1.0 + vk * vel.dot(vn));
                         let sh = mixf(1.0, d, dop) * (1.0 - 1.0 / rr).max(0.03).sqrt();
-                        let hc = V3::new((ph * 0.0632).cos(), 0.0, (ph * 0.0632).sin()) * 5.0;
+                        let hc = V3::new((ph * 0.0632).cos(), 0.0, -(ph * 0.0632).sin()) * 5.0;
                         let hd = V3::new(hp.x - hc.x, 0.0, hp.z - hc.z);
                         let hotspot = if p.hotspot {
                             1.0 + 5.0 * (-hd.dot(hd) / 0.5).exp()

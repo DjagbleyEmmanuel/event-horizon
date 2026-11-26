@@ -178,7 +178,7 @@ std::vector<uint8_t> render_cpu(const RenderParams& p, int cw, int ch) {
                     float rr = std::sqrt(hp.x * hp.x + hp.z * hp.z);
                     if (rr > rh && rr < rout) {
                         float om = std::sqrt(0.5f / (rr * rr * rr));
-                        float a2 = std::atan2(hp.z, hp.x) - ph * om;
+                        float a2 = std::atan2(hp.z, hp.x) + ph * om;
                         float qx = rr * std::cos(a2);
                         float qz = rr * std::sin(a2);
                         float n = fbm(V3(qx * 1.6f, 0.3f, qz * 1.6f));
@@ -190,10 +190,10 @@ std::vector<uint8_t> render_cpu(const RenderParams& p, int cw, int ch) {
                         float tm = std::pow(rin / rr, 0.75f) *
                                    std::pow(1.0f - std::sqrt(std::min(rin / rr, 1.0f)) + 0.03f, 0.25f) * 2.05f;
                         float vk = std::min(std::sqrt(0.5f / rr), 0.8f);
-                        V3 vel = V3(-hp.z, 0.0f, hp.x) / rr;
+                        V3 vel = V3(hp.z, 0.0f, -hp.x) / rr;
                         float d = std::sqrt(1.0f - vk * vk) / (1.0f + vk * vel.dot(vn));
                         float sh = mixf(1.0f, d, dop) * std::sqrt(std::max(1.0f - 1.0f / rr, 0.03f));
-                        V3 hc = V3(std::cos(ph * 0.0632f), 0.0f, std::sin(ph * 0.0632f)) * 5.0f;
+                        V3 hc = V3(std::cos(ph * 0.0632f), 0.0f, -std::sin(ph * 0.0632f)) * 5.0f;
                         V3 hd = V3(hp.x - hc.x, 0.0f, hp.z - hc.z);
                         float hotspot_f = hotspot ? 1.0f + 5.0f * std::exp(-hd.dot(hd) / 0.5f) : 1.0f;
                         V3 em = bb(t_k * tm * sh) * (std::pow(sh, 4.0f) * tm * tm * br * 2.6f *
