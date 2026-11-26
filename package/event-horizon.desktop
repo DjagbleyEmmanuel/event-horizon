@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Event Horizon
+GenericName=Black Hole Simulator
+Comment=Native real-time black-hole ray tracer with GPU and CPU renderers
+Exec=/usr/local/bin/event-horizon
+TryExec=/usr/local/bin/event-horizon
+Icon=event-horizon
+Terminal=false
+Categories=Science;Education;Graphics;
+Keywords=black;hole;relativity;astrophysics;simulator;
+StartupNotify=true

@@ -6,11 +6,12 @@ set -euo pipefail
 PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$PKG_DIR/.." && pwd)"
 STAGE="$PKG_DIR/staging"
-OUT="$PKG_DIR/event-horizon_1.0.0_amd64.deb"
+OUT="$PKG_DIR/event-horizon_1.0.1_amd64.deb"
 DEST="$STAGE/opt/event-horizon"
 
 echo "== staging package in $STAGE"
 rm -rf "$STAGE"
+rm -f "$PKG_DIR"/event-horizon_*.deb
 mkdir -p "$STAGE/DEBIAN" "$DEST" "$STAGE/usr/local/bin"
 
 cp -a "$ROOT/README.md" "$ROOT/REPORT.md" "$DEST/"
@@ -39,6 +40,29 @@ sed -i "s|^command = .*|command = /usr/bin/python3 -m venv /opt/event-horizon/py
 echo "== csharp"
 rsync -a "$ROOT/csharp/" "$DEST/csharp/"
 
+echo "== desktop entry and icon"
+python3 "$PKG_DIR/make_icon.py"
+desktop-file-validate "$PKG_DIR/event-horizon.desktop"
+install -D -m 644 "$PKG_DIR/event-horizon.desktop" \
+  "$STAGE/usr/share/applications/event-horizon.desktop"
+install -D -m 644 "$PKG_DIR/icons/128x128/apps/event-horizon.png" \
+  "$STAGE/usr/share/icons/hicolor/128x128/apps/event-horizon.png"
+
+echo "== maintainer scripts"
+cat > "$STAGE/DEBIAN/postinst" <<'EOF_POST'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+EOF_POST
+chmod 755 "$STAGE/DEBIAN/postinst"
+cp "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
+chmod 755 "$STAGE/DEBIAN/postrm"
+
 echo "== launchers"
 for lang in rust cpp python csharp; do
   cat > "$STAGE/usr/local/bin/event-horizon-$lang" <<EOF
@@ -55,7 +79,7 @@ chmod 755 "$STAGE/usr/local/bin/event-horizon"
 
 cat > "$STAGE/DEBIAN/control" <<'EOF'
 Package: event-horizon
-Version: 1.0.0
+Version: 1.0.1
 Section: science
 Priority: optional
 Architecture: amd64

@@ -3,9 +3,12 @@
 set -euo pipefail
 PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$PKG_DIR/.." && pwd)"
-DEB="$PKG_DIR/event-horizon_1.0.0_amd64.deb"
+DEB="$PKG_DIR/event-horizon_1.0.1_amd64.deb"
 STAGE="$PKG_DIR/staging"
 DEST="$STAGE/opt/event-horizon"
+
+echo "== desktop entry in archive"
+dpkg-deb --contents "$DEB" | grep -E 'applications/event-horizon.desktop|icons/hicolor/128x128/apps/event-horizon.png|DEBIAN/postinst'
 
 echo "== archive metadata"
 dpkg-deb --info "$DEB" | sed -n '1,14p'
