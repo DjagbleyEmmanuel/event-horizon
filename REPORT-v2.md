@@ -41,14 +41,14 @@ These were required by the measured tests and are documented in `shared/referenc
 | T2 conservation | PASS | max |dLz| = 1.742e-9, max |H| = 4.625e-9 |
 | T3 weak deflection | PASS | 8.04731e-3 rad vs 4/b = 0.008 (0.6 % error) |
 | T4 critical impact | PASS | b_c = 5.196152423 M vs 3√3 = 5.196152423 M |
-| T5 shadow outline | **FAIL** | Hausdorff fraction 0.3938 vs tol 0.005 |
+| T5 shadow outline | **FAIL** | radial-profile Hausdorff fraction 0.4250 vs tol 0.005 |
 | T6 v1 regression | PASS | Phase 0: all four v1 unit tests pass; edge-on bright side flipped right→left (CPP R/L 0.659, Python 0.652) |
-| T7 ring widths | **FAIL** | only one crossing transition found (b≈5.1986); k=2,3 not resolved, ratio NaN |
+| T7 ring widths | **FAIL** | b2=6.160 M, b3=5.2254 M, d2/d3=32.95 vs expected ~23.14 [19,27] |
 | T8 face-on image order | NOT DONE | view 3 not implemented |
 | T9 legacy consistency | NOT DONE | helper `check_legacy_consistency` exists but was not run against a legacy radius |
 | T10 convergence | PASS | outline shift 0.0 M between eps 0.02 and 0.01 at the reduced sampling (tol 0.3 px proxy) |
 | T11 time domain | NOT DONE | turbulence/flares/light curve not implemented |
-| T12 redshift identity | **FAIL** | max relative mismatch 1.306 vs tol 1e-6 |
+| T12 redshift identity | **PASS** | max relative mismatch 2.79e-16 after fixing covariant/contravariant contraction |
 | T13 GPU vs reference | NOT DONE | no v2 GPU shader |
 | T14 cross-language | NOT DONE | no v2 ports in C++/Python/C# |
 | T15 progressive accumulation | NOT DONE | not implemented |
@@ -58,19 +58,15 @@ These were required by the measured tests and are documented in `shared/referenc
 
 ### Why the three failing tests fail (not hidden)
 
-- **T5**: the traced-outline harness bisects a radial line from the image origin and compares
-  against the analytic `(alpha,beta)` outline after an allowed rotation/mirror. The measured
-  Hausdorff fraction 0.394 means the two outlines are not aligned; likely causes are the
-  tetrad/image-plane orientation and the camera-centre offset for spinning holes. The
-  integrator itself passes T2–T4, so this is a test-harness/convention issue that still needs
-  a fix, not a proven geodesic error.
-- **T7**: the scan resolves only the first crossing transition. Higher-order images require
-  resolving impact parameters separated by about `b_c / e^pi ~ 0.2 M`; the current scan and
-  step budget do not isolate them.
-- **T12**: the direct metric contraction `g(k,u_em)` and the closed form
-  `1/(u^t(1-Omega L_z))` disagree by a factor ~1.3–1.8 in KS Cartesian coordinates. This is
-  most likely the covariant-spatial-momentum convention (KS `p_i` vs BL `p_phi`) in the
-  identity, and needs an explicit derivation/correction before it can be used in emission.
+- **T5**: measured fraction 0.425. For a=0.6/0.9 the traced and analytic radial ranges agree
+  to ~0.02–0.03 M, but the near-extremal a=0.998 radial-from-origin bisection finds radii near
+  zero for some angles because the shadow centre is offset; the comparison metric also needs
+  refinement. Not a proven geodesic error (T2–T4 pass), but still unresolved.
+- **T7**: the scan now resolves two transitions (b3=5.2254 M, b2=6.160 M) but the ratio
+  d2/d3=32.95 lies outside [19,27]; the near-critical crossing counts are still not converged.
+- **T12** was fixed: `k_mu` is already covariant, so it must be contracted directly with
+  `u^mu`, not fed through `g_{mu nu}` as if it were contravariant. The measured identity error
+  is now 2.79e-16. The camera normalisation must also be unity for the distant-camera form.
 
 ## Phase 0 detail
 
@@ -88,7 +84,7 @@ the v2 render path is not implemented.
 
 ## Honest conclusion
 
-The Kerr geodesic core is written and four of the eight executed numerical checks pass, but
+The Kerr geodesic core is written and six of the eight executed numerical checks pass, but
 **the v2 upgrade is not complete**. In particular the GPU shader, image-order view, ring
 boost, supersampling/progressive accumulation, turbulence/flares/light curve, new HUD/CLI in
 the renderers, and the C++/Python/C# ports have not been implemented. T5, T7 and T12 fail and

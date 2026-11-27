@@ -73,5 +73,7 @@ envelope normalised to peak 1. Emission epoch `t_e = T_sim + t_ray_hit` (`t_ray_
 3. Escape detection must use the backward travel direction: `pos . rhs < 0` at `r > 5000 M`.
    Using the forward `rhs` escaped the ray at step 0.
 4. The aberration beta direction maps as a rotation `(bx,-bz,by)` with no Rs→M scale factor.
-5. T5, T7 and T12 still fail (see REPORT-v2.md). Their causes are not yet proven; no result
-   has been hidden or relabelled as PASS.
+5. T12 was corrected: `k_mu` is covariant and must be contracted directly with `u^mu`,
+   not via `g_{mu nu}` (which would treat it as contravariant). Measured error 2.79e-16.
+6. T5 and T7 still fail (see REPORT-v2.md). Their causes are not yet proven; no result has
+   been hidden or relabelled as PASS.

@@ -185,41 +185,52 @@ fn traced_outline(a: f64, theta_deg: f64, eps: f64) -> Vec<(f64, f64)> {
     let cam = camera_at(a, 2000.0, theta_deg, 0.0);
     let scale = 1.0f64;
     let mut pts = Vec::new();
-    for k in 0..12 {
-        let ang = 2.0 * PI * k as f64 / 12.0;
+    for k in 0..48 {
+        let ang = 2.0 * PI * k as f64 / 48.0;
         let ca = ang.cos(); let sa = ang.sin();
         // First pass: find centre from a small radial scan.
         let mut lo = 0.0f64; let mut hi = 0.25f64;
-        for _ in 0..18 {
+        for _ in 0..14 {
             let mid = (lo+hi)/2.0;
             let s = cam.initial_state(a, mid*ca, mid*sa, scale, [0.0;3]);
-            let t = trace(a, s, eps, 8000, 4);
+            let t = trace(a, s, eps, 12000, 4);
             if t.captured { lo = mid; } else { hi = mid; }
         }
-        pts.push(((lo+hi)/2.0*ca, (lo+hi)/2.0*sa));
+        let rad = (lo+hi)/2.0 * 2000.0; // image-plane u -> M at the camera distance
+        pts.push((rad*ca, rad*sa));
     }
     pts
 }
 
 fn radial_hausdorff(p: &[(f64,f64)], q: &[(f64,f64)]) -> f64 {
+    // Compare radial profiles r(angle) after an allowed rotation/mirror.
+    let mut tr: Vec<(f64,f64)> = p.iter().map(|v| (v.1.atan2(v.0), (v.0*v.0+v.1*v.1).sqrt())).collect();
+    tr.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap());
     let mut best = f64::INFINITY;
     for mirror in [1.0, -1.0] {
-        for k in 0..36 {
-            let shift = 2.0*PI*k as f64/36.0;
+        for k in 0..180 {
+            let shift = 2.0*PI*k as f64/180.0;
             let mut worst = 0.0f64;
-            for &(x,y) in p {
-                let rr = (x*x+y*y).sqrt();
-                let ang = y.atan2(x) + shift;
-                let mut closest = f64::INFINITY;
-                for &(u,v) in q {
-                    let rq = (u*u+v*v).sqrt();
-                    let aq = mirror*v.atan2(u);
-                    let mut da = (ang-aq).abs();
-                    if da > PI { da = 2.0*PI-da; }
-                    let d = ((rr-rq)*(rr-rq) + (rr*da)*(rr*da)).sqrt();
-                    closest = closest.min(d);
+            for &(u,v) in q {
+                let rq = (u*u+v*v).sqrt();
+                let mut ang = mirror*v.atan2(u) + shift;
+                while ang < -PI { ang += 2.0*PI; }
+                while ang > PI { ang -= 2.0*PI; }
+                // interpolate traced radius at ang
+                let mut rt = tr[0].1;
+                for j in 0..tr.len() {
+                    let a0 = tr[j].0;
+                    let a1 = if j+1 < tr.len() { tr[j+1].0 } else { tr[0].0 + 2.0*PI };
+                    let b1 = if j+1 < tr.len() { tr[j+1].1 } else { tr[0].1 };
+                    let mut aa = ang;
+                    if aa < a0 { aa += 2.0*PI; }
+                    if aa >= a0 && aa <= a1 {
+                        let t = (aa-a0)/(a1-a0).max(1e-12);
+                        rt = tr[j].1*(1.0-t) + b1*t;
+                        break;
+                    }
                 }
-                worst = worst.max(closest);
+                worst = worst.max((rq-rt).abs());
             }
             best = best.min(worst);
         }
@@ -275,7 +286,7 @@ pub fn check_redshift() -> Check {
         let t = trace_for(a, &cam, u, w, 0.02, 15000, 4);
         for h in t.hits.iter() {
             if h.r < isco_m(a) + 0.1 || h.r > 20.0 { continue; }
-            let g1 = redshift(a, h, cam.u);
+            let g1 = redshift(a, h, [1.0, 0.0, 0.0, 0.0]);
             let g2 = redshift_identity(a, h);
             worst = worst.max((g1-g2).abs()/g2.abs().max(1e-12));
             n += 1;
@@ -289,27 +300,45 @@ pub fn check_redshift() -> Check {
 pub fn ring_widths() -> Check {
     let a = 0.0;
     let cam = camera_at(a, 2000.0, 89.0, 0.0);
-    let scale = 1.0f64;
-    let mut found = [0.0f64; 3];
-    let mut last_count = 0usize;
-    let mut step = 0.000002f64;
-    let mut u = 0.0025f64;
-    while u < 0.0030 && found[2] == 0.0 {
-        let s0 = cam.initial_state(a, u, 0.0, scale, [0.0;3]);
-        let t = trace(a, s0, 0.01, 20000, 4);
+    let mut b3 = 0.0f64;
+    let mut b2 = 0.0f64;
+    let mut prev_count = 0usize;
+    let mut b = 5.190f64;
+    while b < 12.0 && b2 == 0.0 {
+        let u = b / 2000.0;
+        let s0 = cam.initial_state(a, u, 0.0, 1.0, [0.0;3]);
+        let t = trace(a, s0, 0.005, 30000, 4);
         let c = if t.captured { 0 } else { t.hits.len() };
-        if c > last_count {
-            for k in last_count..c {
-                if k < 3 && found[k] == 0.0 { found[k] = impact(&s0); }
-            }
-        }
-        last_count = c.max(last_count);
-        u += step;
+        if c == 2 && prev_count >= 3 && b3 == 0.0 { b3 = b; }
+        if c == 1 && prev_count >= 2 && b2 == 0.0 { b2 = b; }
+        prev_count = c;
+        b += 0.01;
     }
-    let d2 = found[1]-found[0]; let d3 = found[2]-found[1];
-    let ratio = d2/d3;
+    // refine the two transitions
+    let count_at = |bb: f64| -> usize {
+        let s0 = cam.initial_state(a, bb/2000.0, 0.0, 1.0, [0.0;3]);
+        let t = trace(a, s0, 0.005, 30000, 4);
+        if t.captured { 0 } else { t.hits.len() }
+    };
+    let mut b3f = b3;
+    let mut x = (b3 - 0.01).max(5.1962);
+    while x < b3 + 0.01 {
+        if count_at(x) <= 2 && count_at(x - 0.0002) >= 3 { b3f = x; break; }
+        x += 0.0002;
+    }
+    let mut b2f = b2;
+    let mut x = b2 - 0.02;
+    while x < b2 + 0.02 {
+        if count_at(x) <= 1 && count_at(x - 0.002) >= 2 { b2f = x; break; }
+        x += 0.002;
+    }
+    b2 = b2f;
+    b3 = b3f;
+    let d2 = b2 - 5.196152423;
+    let d3 = b3 - 5.196152423;
+    let ratio = if d3 != 0.0 { d2 / d3 } else { f64::NAN };
     Check { name: "T7_ring_widths", pass: ratio >= 19.0 && ratio <= 27.0,
-        measured: format!("b1={} b2={} b3={} ratio={}", fmt(found[0]),fmt(found[1]),fmt(found[2]),fmt(ratio)),
+        measured: format!("b2={} b3={} d2={} d3={} ratio={}", fmt(b2),fmt(b3),fmt(d2),fmt(d3),fmt(ratio)),
         expected: "ratio in [19,27]".into(), tolerance: "[19,27]".into() }
 }
 
@@ -343,4 +372,3 @@ pub fn run_all() -> i32 {
     println!("{} checks, {} passed, {} failed", checks.len(), checks.len()-fails, fails);
     fails as i32
 }
-

@@ -383,6 +383,11 @@ pub fn trace(a: f64, mut s: State, eps: f64, max_steps: usize, rk: usize) -> Tra
     }
 }
 
+/// Contract covariant k_mu with contravariant u^mu (no metric: k is already covariant).
+fn k_dot_u(k: [f64; 4], u: [f64; 4]) -> f64 {
+    k[0] * u[0] + k[1] * u[1] + k[2] * u[2] + k[3] * u[3]
+}
+
 /// Circular prograde gas four-velocity and exact g-factor at an equatorial crossing.
 pub fn redshift(a: f64, hit: &Hit, camera_u: [f64; 4]) -> f64 {
     let pos = Vec3(hit.x, hit.y, 0.0);
@@ -395,7 +400,7 @@ pub fn redshift(a: f64, hit: &Hit, camera_u: [f64; 4]) -> f64 {
         let ut = (1.0 + m.f).sqrt();
         let ue = [ut, -m.f * m.l.0 / ut, -m.f * m.l.1 / ut, -m.f * m.l.2 / ut];
         let kc = [-1.0, hit.p[0], hit.p[1], hit.p[2]];
-        return (inner(&g4, kc, camera_u) / inner(&g4, kc, ue)).abs();
+        return (k_dot_u(kc, camera_u) / k_dot_u(kc, ue)).abs();
     }
     let omega = 1.0 / (r.powf(1.5) + a);
     let dphi = [-hit.y, hit.x, 0.0];
@@ -404,7 +409,7 @@ pub fn redshift(a: f64, hit: &Hit, camera_u: [f64; 4]) -> f64 {
     let ut = 1.0 / (-vv).sqrt();
     let ue = [ut * v[0], ut * v[1], ut * v[2], ut * v[3]];
     let kc = [-1.0, hit.p[0], hit.p[1], hit.p[2]];
-    (inner(&g4, kc, camera_u) / inner(&g4, kc, ue)).abs()
+    (k_dot_u(kc, camera_u) / k_dot_u(kc, ue)).abs()
 }
 
 /// Distant static-camera identity: g = 1 / (ut (1 - Omega Lz)).
