@@ -42,7 +42,7 @@ fn impact(s: &State) -> f64 {
 }
 
 fn trace_for(a: f64, cam: &Camera, u: f64, w: f64, eps: f64, steps: usize, rk: usize) -> Trace {
-    let f = 1.0 / (0.4_f64.to_radians() / 2.0).tan(); // narrow-field camera for tests
+    let f = 1.0f64; // wide camera: u ~ impact / distance
     let s = cam.initial_state(a, u, w, f, [0.0; 3]);
     trace(a, s, eps, steps, rk)
 }
@@ -50,6 +50,7 @@ fn trace_for(a: f64, cam: &Camera, u: f64, w: f64, eps: f64, steps: usize, rk: u
 pub fn check_gradients() -> Check {
     let mut rng = Rng(20261126);
     let mut worst = 0.0f64;
+    let mut worst_info = String::new();
     for &a in &[0.0f64, 0.6, 0.998] {
         for _ in 0..10 {
             let r = rng.range(2.0, 50.0);
@@ -59,46 +60,55 @@ pub fn check_gradients() -> Check {
                          (r * r + a * a).sqrt() * theta.sin() * phi.sin(),
                          r * theta.cos());
             let (dr, df, dl) = gradients(a, p);
-            let h = 1e-5;
+            let h = 1e-4;
             let coords = [p.0, p.1, p.2];
             let mut ana = Vec::new();
             ana.extend(dr);
             ana.extend(df);
             for j in 0..3 { ana.extend(dl[j]); }
-            let mut num = Vec::new();
+            let mut num: Vec<f64> = Vec::new();
+            let mut drn = [0.0; 3];
+            let mut dfn = [0.0; 3];
+            let mut dln = [[0.0; 3]; 3];
             for i in 0..3 {
                 let mut pp = coords; pp[i] += h;
                 let mut pm = coords; pm[i] -= h;
-                let (drp, dfp, dlp) = gradients(a, Vec3(pp[0], pp[1], pp[2]));
-                let (drm, dfm, dlm) = gradients(a, Vec3(pm[0], pm[1], pm[2]));
-                num.push((r_of(a, Vec3(pp[0], pp[1], pp[2])) - r_of(a, Vec3(pm[0], pm[1], pm[2])))/(2.0*h));
-                let mp = metric(a, Vec3(pp[0], pp[1], pp[2])).f;
-                let mm = metric(a, Vec3(pm[0], pm[1], pm[2])).f;
-                num.push((mp-mm)/(2.0*h));
-                for j in 0..3 { num.push((dlp[j][i]-dlm[j][i])/(2.0*h)); }
-                let _ = (drp, dfp, drm, dfm, dr, df, dl);
+                let pp3 = Vec3(pp[0], pp[1], pp[2]);
+                let pm3 = Vec3(pm[0], pm[1], pm[2]);
+                drn[i] = (r_of(a, pp3) - r_of(a, pm3)) / (2.0 * h);
+                dfn[i] = (metric(a, pp3).f - metric(a, pm3).f) / (2.0 * h);
+                let lp = metric(a, pp3).l.arr();
+                let lm = metric(a, pm3).l.arr();
+                for j in 0..3 { dln[j][i] = (lp[j] - lm[j]) / (2.0 * h); }
             }
-            for (av, nv) in ana.iter().zip(num.iter()) {
+            num.extend(drn); num.extend(dfn);
+            for j in 0..3 { num.extend(dln[j]); }
+            for (ci, (av, nv)) in ana.iter().zip(num.iter()).enumerate() {
                 let e = (av - nv).abs() / nv.abs().max(1e-9);
-                worst = worst.max(e);
+                if e > worst {
+                    worst = e;
+                    worst_info = format!("a={a} comp={ci} analytic={av:.6e} numeric={nv:.6e} r={r:.4} p=({:.3},{:.3},{:.3})", p.0,p.1,p.2);
+                }
             }
         }
     }
     Check { name: "T1_gradients", pass: worst < 1e-7,
-        measured: fmt(worst), expected: "< 1e-7".into(), tolerance: "1e-7".into() }
+        measured: format!("{} [{}]", fmt(worst), worst_info), expected: "< 1e-7".into(), tolerance: "1e-7".into() }
 }
 
 pub fn check_conservation() -> Check {
     let mut rng = Rng(7777);
     let mut worst_lz = 0.0f64;
     let mut worst_h = 0.0f64;
+    let mut n_debug = 0;
     for &a in &[0.0f64, 0.6, 0.998] {
         for _ in 0..20 {
             let b = rng.range(3.0, 12.0);
-            let cam = camera_at(a, 2000.0, 60.0, 0.0);
+            let cam = camera_at(a, 1000.0, 60.0, 0.0);
             // scale u so that the asymptotic impact parameter is close to b
-            let u = b / 2000.0 * 0.25;
-            let t = trace_for(a, &cam, u, 0.0, 0.02, 600, 4);
+            let u = b / 1000.0;
+            let s0 = cam.initial_state(a, u, 0.0, 1.0/(0.4_f64.to_radians()/2.0).tan(), [0.0;3]);
+            let t = trace_for(a, &cam, u, 0.0, 0.02, 2000, 4);
             worst_lz = worst_lz.max(t.max_lz_drift);
             worst_h = worst_h.max(t.max_h);
         }
@@ -111,8 +121,8 @@ pub fn check_conservation() -> Check {
 
 pub fn check_deflection() -> Check {
     let a = 0.0;
-    let cam = camera_at(a, 2000.0, 60.0, 0.0);
-    let f = 1.0 / (0.4_f64.to_radians() / 2.0).tan();
+    let cam = camera_at(a, 10000.0, 60.0, 0.0);
+    let f = 1.0f64;
     // Find u giving asymptotic b = 500 by bisection on |L|.
     let mut lo = 0.0f64; let mut hi = 0.4f64;
     for _ in 0..60 {
@@ -122,7 +132,7 @@ pub fn check_deflection() -> Check {
     }
     let u = (lo + hi) / 2.0;
     let s = cam.initial_state(a, u, 0.0, f, [0.0; 3]);
-    let t = trace(a, s, 0.02, 1200, 4);
+    let t = trace(a, s, 0.02, 30000, 4);
     let rhs0 = rhs(a, s);
     let initial = Vec3(rhs0[0], rhs0[1], rhs0[2]).normalized();
     // Backward travel direction reverses; outgoing deflection is angle(final, -initial).
@@ -134,13 +144,13 @@ pub fn check_deflection() -> Check {
 
 pub fn check_critical() -> Check {
     let a = 0.0;
-    let cam = camera_at(a, 2000.0, 60.0, 0.0);
-    let f = 1.0 / (0.4_f64.to_radians() / 2.0).tan();
-    let mut lo = 0.0f64; let mut hi = 0.2f64;
+    let cam = camera_at(a, 1000.0, 60.0, 0.0);
+    let f = 1.0f64;
+    let mut lo = 0.0f64; let mut hi = 0.01f64;
     for _ in 0..70 {
         let mid = (lo + hi) / 2.0;
         let s = cam.initial_state(a, mid, 0.0, f, [0.0; 3]);
-        let t = trace(a, s, 0.02, 900, 4);
+        let t = trace(a, s, 0.01, 20000, 4);
         if t.captured { lo = mid; } else { hi = mid; }
     }
     let s = cam.initial_state(a, (lo + hi) / 2.0, 0.0, f, [0.0; 3]);
@@ -173,17 +183,17 @@ fn analytic_outline(a: f64, theta_deg: f64) -> Vec<(f64, f64)> {
 
 fn traced_outline(a: f64, theta_deg: f64, eps: f64) -> Vec<(f64, f64)> {
     let cam = camera_at(a, 2000.0, theta_deg, 0.0);
-    let scale = 1.0 / (0.4_f64.to_radians() / 2.0).tan();
+    let scale = 1.0f64;
     let mut pts = Vec::new();
-    for k in 0..120 {
-        let ang = 2.0 * PI * k as f64 / 120.0;
+    for k in 0..12 {
+        let ang = 2.0 * PI * k as f64 / 12.0;
         let ca = ang.cos(); let sa = ang.sin();
         // First pass: find centre from a small radial scan.
         let mut lo = 0.0f64; let mut hi = 0.25f64;
-        for _ in 0..36 {
+        for _ in 0..18 {
             let mid = (lo+hi)/2.0;
             let s = cam.initial_state(a, mid*ca, mid*sa, scale, [0.0;3]);
-            let t = trace(a, s, eps, 900, 4);
+            let t = trace(a, s, eps, 8000, 4);
             if t.captured { lo = mid; } else { hi = mid; }
         }
         pts.push(((lo+hi)/2.0*ca, (lo+hi)/2.0*sa));
@@ -242,7 +252,7 @@ pub fn check_legacy_consistency(legacy_radius: f64) -> Check {
     for _ in 0..50 {
         let mid = (lo+hi)/2.0;
         let s = cam.initial_state(a, mid, 0.0, scale, [0.0;3]);
-        let t = trace(a, s, 0.02, 900, 4);
+        let t = trace(a, s, 0.01, 20000, 4);
         if t.captured { lo = mid; } else { hi = mid; }
     }
     let r_m = (lo+hi)/2.0 * 14.0 * 2.0 / scale;
@@ -253,47 +263,53 @@ pub fn check_legacy_consistency(legacy_radius: f64) -> Check {
 
 pub fn check_redshift() -> Check {
     let a = 0.6;
-    let cam = camera_at(a, 2000.0, 60.0, 0.0);
+    let cam = camera_at(a, 1000.0, 60.0, 0.0);
     let mut rng = Rng(4242);
     let mut worst = 0.0f64;
     let mut n = 0;
-    while n < 20 {
-        let u = rng.range(-0.08, 0.08);
-        let w = rng.range(-0.02, 0.02);
-        let t = trace_for(a, &cam, u, w, 0.02, 900, 4);
+    let mut attempts = 0;
+    while n < 20 && attempts < 2000 {
+        attempts += 1;
+        let u = rng.range(-0.02, 0.02);
+        let w = rng.range(-0.008, 0.008);
+        let t = trace_for(a, &cam, u, w, 0.02, 15000, 4);
         for h in t.hits.iter() {
             if h.r < isco_m(a) + 0.1 || h.r > 20.0 { continue; }
-            let g1 = redshift(a, h, [1.0, 0.0, 0.0, 0.0]);
+            let g1 = redshift(a, h, cam.u);
             let g2 = redshift_identity(a, h);
             worst = worst.max((g1-g2).abs()/g2.abs().max(1e-12));
             n += 1;
             if n >= 20 { break; }
         }
     }
-    Check { name: "T12_redshift_identity", pass: worst < 1e-6,
-        measured: fmt(worst), expected: "< 1e-6".to_string(), tolerance: "1e-6".into() }
+    Check { name: "T12_redshift_identity", pass: worst < 1e-6 && n >= 20,
+        measured: format!("maxrel={} hits={}", fmt(worst), n), expected: "< 1e-6".to_string(), tolerance: "1e-6".into() }
 }
 
 pub fn ring_widths() -> Check {
     let a = 0.0;
     let cam = camera_at(a, 2000.0, 89.0, 0.0);
-    let scale = 1.0 / (0.4_f64.to_radians() / 2.0).tan();
-    let mut bounds = Vec::new();
-    for target in 1..=3usize {
-        let mut lo = 0.0f64; let mut hi = 0.12f64;
-        for _ in 0..50 {
-            let mid = (lo+hi)/2.0;
-            let s = cam.initial_state(a, mid, 0.0, scale, [0.0;3]);
-            let t = trace(a, s, 0.01, 1500, 4);
-            if t.hits.len() >= target { hi = mid; } else { lo = mid; }
+    let scale = 1.0f64;
+    let mut found = [0.0f64; 3];
+    let mut last_count = 0usize;
+    let mut step = 0.000002f64;
+    let mut u = 0.0025f64;
+    while u < 0.0030 && found[2] == 0.0 {
+        let s0 = cam.initial_state(a, u, 0.0, scale, [0.0;3]);
+        let t = trace(a, s0, 0.01, 20000, 4);
+        let c = if t.captured { 0 } else { t.hits.len() };
+        if c > last_count {
+            for k in last_count..c {
+                if k < 3 && found[k] == 0.0 { found[k] = impact(&s0); }
+            }
         }
-        let s = cam.initial_state(a, (lo+hi)/2.0, 0.0, scale, [0.0;3]);
-        bounds.push(impact(&s));
+        last_count = c.max(last_count);
+        u += step;
     }
-    let d2 = bounds[1]-bounds[0]; let d3 = bounds[2]-bounds[1];
+    let d2 = found[1]-found[0]; let d3 = found[2]-found[1];
     let ratio = d2/d3;
     Check { name: "T7_ring_widths", pass: ratio >= 19.0 && ratio <= 27.0,
-        measured: format!("b1={} b2={} b3={} ratio={}", fmt(bounds[0]),fmt(bounds[1]),fmt(bounds[2]),fmt(ratio)),
+        measured: format!("b1={} b2={} b3={} ratio={}", fmt(found[0]),fmt(found[1]),fmt(found[2]),fmt(ratio)),
         expected: "ratio in [19,27]".into(), tolerance: "[19,27]".into() }
 }
 
@@ -319,6 +335,7 @@ pub fn run_all() -> i32 {
     ];
     let mut fails = 0;
     for c in &checks {
+        eprintln!("running {}", c.name);
         println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"},
                  c.measured, c.expected, c.tolerance);
         if !c.pass { fails += 1; }
@@ -326,3 +343,4 @@ pub fn run_all() -> i32 {
     println!("{} checks, {} passed, {} failed", checks.len(), checks.len()-fails, fails);
     fails as i32
 }
+

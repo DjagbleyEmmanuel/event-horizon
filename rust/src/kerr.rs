@@ -188,7 +188,7 @@ pub fn rk4(a: f64, s: State, h: f64) -> State {
 pub fn lapse_h(a: f64, s: State, eps: f64) -> f64 {
     let r = r_of(a, Vec3(s[0], s[1], s[2]));
     let rp = horizon_rs_m(a);
-    (eps * (r - rp).max(0.05)).clamp(0.002, 0.1 * r)
+    (eps * (r - rp).max(0.05)).clamp(1e-5, 0.1 * r).min(0.5)
 }
 
 /// L_z / E with E = 1 (exact conserved quantity of the Hamiltonian).
@@ -340,9 +340,11 @@ pub fn trace(a: f64, mut s: State, eps: f64, max_steps: usize, rk: usize) -> Tra
     for _ in 0..max_steps {
         let r = r_of(a, Vec3(s[0], s[1], s[2]));
         if r < rp + 0.01 { captured = true; break; }
-        if r > 120.0 {
+        if r > 5000.0 {
             let d = rhs(a, s);
-            if Vec3(s[0], s[1], s[2]).dot(Vec3(d[0], d[1], d[2])) > 0.0 { escapes = true; break; }
+            // Backward travel direction is -rhs; outward means pos . (-rhs) > 0,
+            // equivalently pos . rhs < 0.
+            if Vec3(s[0], s[1], s[2]).dot(Vec3(d[0], d[1], d[2])) < 0.0 || r > 20000.0 { escapes = true; break; }
         }
         let h = -lapse_h(a, s, eps);
         let prev = s;

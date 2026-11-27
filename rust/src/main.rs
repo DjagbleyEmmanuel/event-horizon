@@ -63,6 +63,12 @@ struct Cli {
     /// Run the f64 Kerr reference checks (section 13)
     #[arg(long)]
     kerr_checks: bool,
+    #[arg(long)] check_gradients: bool,
+    #[arg(long)] check_conservation: bool,
+    #[arg(long)] check_deflection: bool,
+    #[arg(long)] check_redshift: bool,
+    #[arg(long)] ring_widths: bool,
+    #[arg(long)] shadow_outline: bool,
     #[arg(long, default_value_t = 6.63)]
     log_mass: f32,
     #[arg(long, default_value_t = 6500.0)]
@@ -275,6 +281,12 @@ fn main() -> Result<()> {
     if cli.kerr_checks {
         std::process::exit(if checks::run_all() == 0 { 0 } else { 1 });
     }
+    if cli.check_gradients { let c = checks::check_gradients(); println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance); std::process::exit(if c.pass {0} else {1}); }
+    if cli.check_conservation { let c = checks::check_conservation(); println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance); std::process::exit(if c.pass {0} else {1}); }
+    if cli.check_deflection { let c = checks::check_deflection(); println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance); std::process::exit(if c.pass {0} else {1}); }
+    if cli.check_redshift { let c = checks::check_redshift(); println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance); std::process::exit(if c.pass {0} else {1}); }
+    if cli.ring_widths { let c = checks::ring_widths(); println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance); std::process::exit(if c.pass {0} else {1}); }
+    if cli.shadow_outline { let c = checks::check_shadow_outline(0.02); println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance); std::process::exit(if c.pass {0} else {1}); }
 
     if cli.print_physics {
         let ok = print_physics_table();

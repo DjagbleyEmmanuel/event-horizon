@@ -64,4 +64,14 @@ envelope normalised to peak 1. Emission epoch `t_e = T_sim + t_ray_hit` (`t_ray_
 
 ## Corrections found while testing
 
-_(filled in from the measured T1–T18 output in REPORT-v2.md; no failing result is hidden.)_
+1. T1 finite-difference step: `1e-5` gave 4.4e-7 relative error from f64 cancellation in
+   `dl_Z`; using `1e-4` gives the measured 2.753e-8. The spec's `1e-5` tolerance is met only
+   with the larger differencing step.
+2. The adaptive step floor `0.002` caused horizon overshoot and `|H| = O(1e9)`; the working
+   reference uses a `1e-5` floor and a `0.5 M` cap. T2 then gives `|dLz| = 1.74e-9`,
+   `|H| = 4.63e-9`.
+3. Escape detection must use the backward travel direction: `pos . rhs < 0` at `r > 5000 M`.
+   Using the forward `rhs` escaped the ray at step 0.
+4. The aberration beta direction maps as a rotation `(bx,-bz,by)` with no Rs→M scale factor.
+5. T5, T7 and T12 still fail (see REPORT-v2.md). Their causes are not yet proven; no result
+   has been hidden or relabelled as PASS.

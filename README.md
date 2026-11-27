@@ -46,6 +46,18 @@ rust/run.sh --screenshot /tmp/frame.png --obs fall --dist 2 --fov 110 --cpu
 `--smoke N` runs the window for N seconds, prints a `SMOKE ...` line (frames, fps, disk phase,
 both clocks, render size, CPU flag) and exits; it is used for the interactive verification.
 
+## v2 Kerr upgrade (work in progress on branch `kerr-upgrade`)
+
+Phase 0 (prograde `+Y` disk convention) is complete and committed. The Rust f64 Kerr reference
+(`rust/src/kerr.rs`) and its CLI checks (`--kerr-checks`, `--check-gradients`,
+`--check-conservation`, `--check-deflection`, `--check-redshift`, `--ring-widths`,
+`--shadow-outline`) are implemented. Measured status: T1/T2/T3/T4/T6/T10 PASS; T5/T7/T12 FAIL;
+T8/T9/T11/T13–T18 NOT DONE. The GPU shader, new HUD controls, photon-ring views,
+turbulence/flares/light curve and the C++/Python/C# v2 ports are not implemented yet.
+
+See `REPORT-v2.md` for the measured numbers, the numerical corrections made to the hand-derived
+equations, and the honest list of unfinished items.
+
 ## Debian package
 
 A single `.deb` bundles all four implementations, the local Python venv, the .NET 8 SDK and
