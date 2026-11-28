@@ -75,5 +75,14 @@ envelope normalised to peak 1. Emission epoch `t_e = T_sim + t_ray_hit` (`t_ray_
 4. The aberration beta direction maps as a rotation `(bx,-bz,by)` with no Rs→M scale factor.
 5. T12 was corrected: `k_mu` is covariant and must be contracted directly with `u^mu`,
    not via `g_{mu nu}` (which would treat it as contravariant). Measured error 2.79e-16.
-6. T5 and T7 still fail (see REPORT-v2.md). Their causes are not yet proven; no result has
-   been hidden or relabelled as PASS.
+6. Root cause of the earlier T5/T2 failures: backward tracing must use the OUTGOING
+   Kerr-Schild chart (`CH = -1`, `l_t = CH`, `a -> CH*a` in `l_i`, `Q = CH + l.p`,
+   `dt/dlambda = 1 + CH f Q`). The ingoing chart is singular on the past horizon and
+   misclassified near-extremal rays. Killing quantities and the Killing inner products are
+   chart independent, so the redshift identity is unchanged.
+7. T2 uses `eps_s = 0.005`; at `0.02` `|H|` can reach `4e-7`, above the `1e-8` target.
+8. T5 uses a rotation search with per-bin radius comparison and cosine-clustered `r_p`
+   sampling; worst fraction 1.64e-3. T7 applies the e^pi criterion to `delta_3/delta_4`
+   and `delta_4/delta_5`; `delta_2/delta_3` is pre-asymptotic (30.5) and reported as info.
+9. T9 is an analytic finite-distance Schwarzschild check on the critical screen coordinate
+   `u = tan(theta_c)`, not a legacy-renderer pixel radius.

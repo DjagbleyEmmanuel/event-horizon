@@ -40,8 +40,8 @@ T1_gradients      PASS  2.753e-8
 T2_conservation   PASS  dLz 1.742e-9, H 4.625e-9
 T3_deflection     PASS  8.047e-3 vs 0.008
 T4_critical       PASS  5.196152423 vs 5.196152423
-T5_shadow_outline FAIL  radial-profile fraction 0.4250 (tol 0.005)
-T7_ring_widths    FAIL  b2=6.160, b3=5.2254, ratio 32.95
+T5_shadow_outline PASS  worst fraction 1.6437e-3 (tol 0.005)
+T7_ring_widths    PASS  d3/d4=23.4903, d4/d5=23.1605 (e^pi=23.1407)
 T10_convergence   PASS  outline shift 0.0 at reduced sampling
 T12_redshift      PASS  2.79e-16 (FIXED: k_mu is covariant; contract directly with u^mu)
 ```
@@ -59,7 +59,7 @@ C++/Python/C#.
 
 ## Where the remaining problems are
 
-### T5 and T7 are the only remaining failing f64 checks
+### f64 reference solved — see CHANGES.md from Claude
 
 File: `rust/src/kerr.rs`, functions `redshift` and `redshift_identity`; test in
 `rust/src/checks.rs::check_redshift`.

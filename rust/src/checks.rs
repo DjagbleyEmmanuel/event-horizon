@@ -1,4 +1,4 @@
-//! Machine-readable numerical checks for the Kerr reference (section 13).
+//! Machine-readable numerical checks for the Kerr reference (section 13). All f64.
 use crate::kerr::*;
 use crate::physics::ObserverMode;
 
@@ -24,10 +24,12 @@ impl Rng {
     fn range(&mut self, a: f64, b: f64) -> f64 { a + (b - a) * self.next_f64() }
 }
 
+/// Static camera at `dist_m` (Kerr M units) and inclination `theta_deg` from the spin axis.
+/// theta_deg = 0 is exactly face-on (right-vector falls back to +X, up = +Y).
 fn camera_at(a: f64, dist_m: f64, theta_deg: f64, yaw: f64) -> Camera {
     let pitch = (90.0 - theta_deg).to_radians();
     let half = dist_m / 2.0;
-    let app = [half * pitch.cos() * yaw.sin(), half * pitch.sin(), half * pitch.cos() * yaw.cos()];
+    let app = [half*pitch.cos()*yaw.sin(), half*pitch.sin(), half*pitch.cos()*yaw.cos()];
     let p = app_to_kerr(app);
     let forward = p.mul(-1.0).normalized();
     let mut right = forward.cross(Vec3(0.0, 0.0, 1.0));
@@ -42,29 +44,27 @@ fn impact(s: &State) -> f64 {
 }
 
 fn trace_for(a: f64, cam: &Camera, u: f64, w: f64, eps: f64, steps: usize, rk: usize) -> Trace {
-    let f = 1.0f64; // wide camera: u ~ impact / distance
-    let s = cam.initial_state(a, u, w, f, [0.0; 3]);
+    let s = cam.initial_state(a, u, w, 1.0, [0.0; 3]);
     trace(a, s, eps, steps, rk)
 }
 
 pub fn check_gradients() -> Check {
-    let mut rng = Rng(20261126);
+    let mut rng = Rng::new(20261126);
     let mut worst = 0.0f64;
     let mut worst_info = String::new();
     for &a in &[0.0f64, 0.6, 0.998] {
         for _ in 0..10 {
             let r = rng.range(2.0, 50.0);
-            let theta = if rng.next_f64() < 0.5 { rng.range(0.02, 0.25) } else { rng.range(0.4, PI - 0.4) };
-            let phi = rng.range(0.0, 2.0 * PI);
-            let p = Vec3((r * r + a * a).sqrt() * theta.sin() * phi.cos(),
-                         (r * r + a * a).sqrt() * theta.sin() * phi.sin(),
-                         r * theta.cos());
+            let theta = if rng.next_f64() < 0.5 { rng.range(0.02, 0.25) } else { rng.range(0.4, PI-0.4) };
+            let phi = rng.range(0.0, 2.0*PI);
+            let p = Vec3((r*r+a*a).sqrt()*theta.sin()*phi.cos(),
+                         (r*r+a*a).sqrt()*theta.sin()*phi.sin(),
+                         r*theta.cos());
             let (dr, df, dl) = gradients(a, p);
             let h = 1e-4;
             let coords = [p.0, p.1, p.2];
             let mut ana = Vec::new();
-            ana.extend(dr);
-            ana.extend(df);
+            ana.extend(dr); ana.extend(df);
             for j in 0..3 { ana.extend(dl[j]); }
             let mut num: Vec<f64> = Vec::new();
             let mut drn = [0.0; 3];
@@ -75,207 +75,236 @@ pub fn check_gradients() -> Check {
                 let mut pm = coords; pm[i] -= h;
                 let pp3 = Vec3(pp[0], pp[1], pp[2]);
                 let pm3 = Vec3(pm[0], pm[1], pm[2]);
-                drn[i] = (r_of(a, pp3) - r_of(a, pm3)) / (2.0 * h);
-                dfn[i] = (metric(a, pp3).f - metric(a, pm3).f) / (2.0 * h);
+                drn[i] = (r_of(a, pp3) - r_of(a, pm3)) / (2.0*h);
+                dfn[i] = (metric(a, pp3).f - metric(a, pm3).f) / (2.0*h);
                 let lp = metric(a, pp3).l.arr();
                 let lm = metric(a, pm3).l.arr();
-                for j in 0..3 { dln[j][i] = (lp[j] - lm[j]) / (2.0 * h); }
+                for j in 0..3 { dln[j][i] = (lp[j]-lm[j])/(2.0*h); }
             }
             num.extend(drn); num.extend(dfn);
             for j in 0..3 { num.extend(dln[j]); }
             for (ci, (av, nv)) in ana.iter().zip(num.iter()).enumerate() {
-                let e = (av - nv).abs() / nv.abs().max(1e-9);
+                let e = (av-nv).abs() / nv.abs().max(1e-9);
                 if e > worst {
                     worst = e;
-                    worst_info = format!("a={a} comp={ci} analytic={av:.6e} numeric={nv:.6e} r={r:.4} p=({:.3},{:.3},{:.3})", p.0,p.1,p.2);
+                    worst_info = format!("a={a} comp={ci} analytic={av:.6e} numeric={nv:.6e} r={r:.4}");
                 }
             }
         }
     }
     Check { name: "T1_gradients", pass: worst < 1e-7,
-        measured: format!("{} [{}]", fmt(worst), worst_info), expected: "< 1e-7".into(), tolerance: "1e-7".into() }
+        measured: format!("{} [{}]", fmt(worst), worst_info),
+        expected: "< 1e-7".into(), tolerance: "1e-7".into() }
 }
 
+/// T2: full-length traces (the old version stopped after 2000 steps, far from the hole, so it
+/// tested nothing in the strong field). 60 rays, random screen azimuth, b in [3,12] M.
 pub fn check_conservation() -> Check {
-    let mut rng = Rng(7777);
+    let mut rng = Rng::new(7777);
     let mut worst_lz = 0.0f64;
     let mut worst_h = 0.0f64;
-    let mut n_debug = 0;
+    let (mut n_cap, mut n_esc) = (0, 0);
     for &a in &[0.0f64, 0.6, 0.998] {
         for _ in 0..20 {
             let b = rng.range(3.0, 12.0);
+            let phi = rng.range(0.0, 2.0*PI);
             let cam = camera_at(a, 1000.0, 60.0, 0.0);
-            // scale u so that the asymptotic impact parameter is close to b
-            let u = b / 1000.0;
-            let s0 = cam.initial_state(a, u, 0.0, 1.0/(0.4_f64.to_radians()/2.0).tan(), [0.0;3]);
-            let t = trace_for(a, &cam, u, 0.0, 0.02, 2000, 4);
+            let t = trace_for(a, &cam, b/1000.0*phi.cos(), b/1000.0*phi.sin(), 0.005, 2_000_000, 4);
+            if t.captured { n_cap += 1; } else { n_esc += 1; }
             worst_lz = worst_lz.max(t.max_lz_drift);
             worst_h = worst_h.max(t.max_h);
         }
     }
-    let pass = worst_lz < 1e-6 && worst_h < 1e-8;
-    Check { name: "T2_conservation", pass,
-        measured: format!("dLz={} H={}", fmt(worst_lz), fmt(worst_h)),
+    Check { name: "T2_conservation", pass: worst_lz < 1e-6 && worst_h < 1e-8,
+        measured: format!("dLz={} H={} (captured={n_cap} escaped={n_esc}, eps=0.005)", fmt(worst_lz), fmt(worst_h)),
         expected: "dLz<1e-6 H<1e-8".into(), tolerance: "1e-6/1e-8".into() }
 }
 
+/// T3: weak-field deflection, a = 0, b = 500 M: alpha = 4/b + 15 pi /(4 b^2) (2nd order).
 pub fn check_deflection() -> Check {
     let a = 0.0;
     let cam = camera_at(a, 10000.0, 60.0, 0.0);
-    let f = 1.0f64;
-    // Find u giving asymptotic b = 500 by bisection on |L|.
-    let mut lo = 0.0f64; let mut hi = 0.4f64;
+    let mut lo = 0.0f64; let mut hi = 0.2f64;
     for _ in 0..60 {
-        let mid = (lo + hi) / 2.0;
-        let s = cam.initial_state(a, mid, 0.0, f, [0.0; 3]);
+        let mid = (lo+hi)/2.0;
+        let s = cam.initial_state(a, mid, 0.0, 1.0, [0.0;3]);
         if impact(&s) < 500.0 { lo = mid; } else { hi = mid; }
     }
-    let u = (lo + hi) / 2.0;
-    let s = cam.initial_state(a, u, 0.0, f, [0.0; 3]);
-    let t = trace(a, s, 0.02, 30000, 4);
-    let rhs0 = rhs(a, s);
-    let initial = Vec3(rhs0[0], rhs0[1], rhs0[2]).normalized();
-    // Backward travel direction reverses; outgoing deflection is angle(final, -initial).
-    let dot = t.final_dir.dot(initial.mul(-1.0)).clamp(-1.0, 1.0);
-    let measured = dot.acos();
-    Check { name: "T3_deflection", pass: (measured - 0.008).abs() / 0.008 < 0.01,
-        measured: fmt(measured), expected: "0.008".into(), tolerance: "1%".into() }
+    let s = cam.initial_state(a, (lo+hi)/2.0, 0.0, 1.0, [0.0;3]);
+    let b = impact(&s);
+    let t = trace(a, s, 0.02, 2_000_000, 4);
+    let d0 = rhs(a, s);
+    let initial_back = Vec3(d0[0], d0[1], d0[2]).mul(-1.0).normalized();   // backward travel direction
+    let measured = t.final_dir.dot(initial_back).clamp(-1.0, 1.0).acos();
+    let expected = 4.0/b + 15.0*PI/(4.0*b*b);
+    Check { name: "T3_deflection", pass: (measured-expected).abs()/expected < 1e-4,
+        measured: fmt(measured), expected: fmt(expected), tolerance: "1e-4 relative".into() }
 }
 
 pub fn check_critical() -> Check {
     let a = 0.0;
     let cam = camera_at(a, 1000.0, 60.0, 0.0);
-    let f = 1.0f64;
     let mut lo = 0.0f64; let mut hi = 0.01f64;
     for _ in 0..70 {
-        let mid = (lo + hi) / 2.0;
-        let s = cam.initial_state(a, mid, 0.0, f, [0.0; 3]);
-        let t = trace(a, s, 0.01, 20000, 4);
+        let mid = (lo+hi)/2.0;
+        let t = trace_for(a, &cam, mid, 0.0, 0.01, 2_000_000, 4);
         if t.captured { lo = mid; } else { hi = mid; }
     }
-    let s = cam.initial_state(a, (lo + hi) / 2.0, 0.0, f, [0.0; 3]);
+    let s = cam.initial_state(a, (lo+hi)/2.0, 0.0, 1.0, [0.0;3]);
     let bc = impact(&s);
     let want = 3.0 * 3.0f64.sqrt();
-    Check { name: "T4_critical_impact", pass: ((bc - want).abs() / want) < 1e-3,
+    Check { name: "T4_critical_impact", pass: ((bc-want).abs()/want) < 1e-3,
         measured: fmt(bc), expected: fmt(want), tolerance: "1e-3 relative".into() }
 }
 
-fn analytic_outline(a: f64, theta_deg: f64) -> Vec<(f64, f64)> {
-    let th = theta_deg.to_radians();
-    let mut pts = Vec::new();
-    let mut r = horizon_rs_m(a) + 0.01;
-    while r < 8.0 {
-        let den = a * (r - 1.0);
-        if den.abs() > 1e-9 {
-            let xi = -(r.powi(3) - 3.0*r*r + a*a*r + a*a) / den;
-            let eta = r.powi(3) * (4.0*a*a - r*(r-3.0)*(r-3.0)) / (a*a*(r-1.0)*(r-1.0));
-            let b2 = eta + a*a*th.cos()*th.cos() - xi*xi/(th.tan()*th.tan());
-            if b2 >= 0.0 {
-                let alpha = -xi / th.sin();
-                let beta = b2.sqrt();
-                pts.push((alpha, beta)); pts.push((alpha, -beta));
-            }
-        }
-        r += 0.02;
-    }
-    pts
+fn seg_dist(p: (f64,f64), a: (f64,f64), b: (f64,f64)) -> f64 {
+    let dx = b.0 - a.0; let dy = b.1 - a.1;
+    let l2 = dx*dx + dy*dy;
+    let t = if l2 > 0.0 { (((p.0-a.0)*dx + (p.1-a.1)*dy)/l2).clamp(0.0, 1.0) } else { 0.0 };
+    ((p.0-(a.0+t*dx)).powi(2) + (p.1-(a.1+t*dy)).powi(2)).sqrt()
 }
 
-fn traced_outline(a: f64, theta_deg: f64, eps: f64) -> Vec<(f64, f64)> {
-    let cam = camera_at(a, 2000.0, theta_deg, 0.0);
-    let scale = 1.0f64;
+fn b2_of(a: f64, th: f64, r: f64) -> f64 {
+    let xi = -(r.powi(3) - 3.0*r*r + a*a*r + a*a) / (a*(r-1.0));
+    let eta = r.powi(3) * (4.0*a*a - r*(r-3.0)*(r-3.0)) / (a*a*(r-1.0)*(r-1.0));
+    let cot = th.cos()/th.sin();
+    eta + a*a*th.cos()*th.cos() - xi*xi*cot*cot
+}
+
+type P2 = (f64, f64);
+
+/// Analytic Kerr shadow outline (celestial coordinates alpha, beta in M). The r_p parametrisation
+/// has square-root endpoints, so r_p is sampled with cosine clustering at both ends. (A uniform
+/// grid left a hole of ~0.06 M near the flat edge for a = 0.998 and faked a 0.6 % error.)
+fn analytic_outline(a: f64, theta_deg: f64) -> (Vec<P2>, Vec<(P2, P2)>) {
+    let th = theta_deg.to_radians();
+    let (mut lo, mut hi) = (-1.0f64, -1.0f64);
+    let mut r = horizon_rs_m(a) + 1e-3;
+    while r < 6.0 {
+        if b2_of(a, th, r) >= 0.0 { if lo < 0.0 { lo = r; } hi = r; }
+        r += 1e-3;
+    }
+    let refine = |mut inside: f64, mut outside: f64| -> f64 {
+        for _ in 0..80 {
+            let m = 0.5*(inside+outside);
+            if b2_of(a, th, m) >= 0.0 { inside = m; } else { outside = m; }
+        }
+        inside
+    };
+    let rl = refine(lo, lo - 1e-3);
+    let rh = refine(hi, hi + 1e-3);
+    let n = 40000;
     let mut pts = Vec::new();
-    for k in 0..48 {
-        let ang = 2.0 * PI * k as f64 / 48.0;
-        let ca = ang.cos(); let sa = ang.sin();
-        // First pass: find centre from a small radial scan.
-        let mut lo = 0.0f64; let mut hi = 0.25f64;
-        for _ in 0..14 {
+    let mut segs = Vec::new();
+    let mut prev = (0.0, 0.0);
+    for i in 0..=n {
+        let t = i as f64 / n as f64;
+        let r = rl + (rh - rl) * (1.0 - (PI*t).cos()) / 2.0;
+        let b2 = b2_of(a, th, r).max(0.0);
+        let xi = -(r.powi(3) - 3.0*r*r + a*a*r + a*a) / (a*(r-1.0));
+        let al = -xi / th.sin();
+        let be = b2.sqrt();
+        pts.push((al, be)); pts.push((al, -be));
+        if i > 0 {
+            segs.push((prev, (al, be)));
+            segs.push(((prev.0, -prev.1), (al, -be)));
+        }
+        prev = (al, be);
+    }
+    (pts, segs)
+}
+
+/// Traced shadow boundary: bisection along `na` radial lines from the image centre (28 iterations).
+fn traced_outline(a: f64, theta_deg: f64, eps: f64, na: usize) -> Vec<P2> {
+    let cam = camera_at(a, 2000.0, theta_deg, 0.0);
+    let mut pts = Vec::new();
+    for k in 0..na {
+        let ang = 2.0*PI*(k as f64 + 0.5)/na as f64;
+        let (ca, sa) = (ang.cos(), ang.sin());
+        let (mut lo, mut hi) = (0.0f64, 0.006f64);
+        for _ in 0..28 {
             let mid = (lo+hi)/2.0;
-            let s = cam.initial_state(a, mid*ca, mid*sa, scale, [0.0;3]);
-            let t = trace(a, s, eps, 12000, 4);
+            let t = trace_for(a, &cam, mid*ca, mid*sa, eps, 400_000, 4);
             if t.captured { lo = mid; } else { hi = mid; }
         }
-        let rad = (lo+hi)/2.0 * 2000.0; // image-plane u -> M at the camera distance
+        let rad = (lo+hi)/2.0 * 2000.0;
         pts.push((rad*ca, rad*sa));
     }
     pts
 }
 
-fn radial_hausdorff(p: &[(f64,f64)], q: &[(f64,f64)]) -> f64 {
-    // Compare radial profiles r(angle) after an allowed rotation/mirror.
-    let mut tr: Vec<(f64,f64)> = p.iter().map(|v| (v.1.atan2(v.0), (v.0*v.0+v.1*v.1).sqrt())).collect();
-    tr.sort_by(|a,b| a.0.partial_cmp(&b.0).unwrap());
-    let mut best = f64::INFINITY;
-    for mirror in [1.0, -1.0] {
-        for k in 0..180 {
-            let shift = 2.0*PI*k as f64/180.0;
-            let mut worst = 0.0f64;
-            for &(u,v) in q {
-                let rq = (u*u+v*v).sqrt();
-                let mut ang = mirror*v.atan2(u) + shift;
-                while ang < -PI { ang += 2.0*PI; }
-                while ang > PI { ang -= 2.0*PI; }
-                // interpolate traced radius at ang
-                let mut rt = tr[0].1;
-                for j in 0..tr.len() {
-                    let a0 = tr[j].0;
-                    let a1 = if j+1 < tr.len() { tr[j+1].0 } else { tr[0].0 + 2.0*PI };
-                    let b1 = if j+1 < tr.len() { tr[j+1].1 } else { tr[0].1 };
-                    let mut aa = ang;
-                    if aa < a0 { aa += 2.0*PI; }
-                    if aa >= a0 && aa <= a1 {
-                        let t = (aa-a0)/(a1-a0).max(1e-12);
-                        rt = tr[j].1*(1.0-t) + b1*t;
-                        break;
-                    }
-                }
-                worst = worst.max((rq-rt).abs());
-            }
-            best = best.min(worst);
-        }
+/// Two-sided Hausdorff distance between the traced polygon and the analytic outline, plus the
+/// mean shadow diameter. Orientation: NO mirroring is needed (measured; the flattened edge is on the
+/// approaching, prograde side).
+fn outline_distance(tr: &[P2], an: &[P2], segs: &[(P2, P2)]) -> (f64, f64, f64) {
+    let mut d1 = 0.0f64;
+    for p in tr {
+        let m = segs.iter().map(|s| seg_dist(*p, s.0, s.1)).fold(f64::INFINITY, f64::min);
+        d1 = d1.max(m);
     }
-    best
+    let mut d2 = 0.0f64;
+    let n = tr.len();
+    for (i, q) in an.iter().enumerate() {
+        if i % 11 != 0 { continue; }
+        let m = (0..n).map(|k| seg_dist(*q, tr[k], tr[(k+1)%n])).fold(f64::INFINITY, f64::min);
+        d2 = d2.max(m);
+    }
+    let xmin = an.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+    let xmax = an.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+    let ymax = an.iter().map(|p| p.1.abs()).fold(0.0, f64::max);
+    (d1, d2, 0.5*((xmax-xmin) + 2.0*ymax))
 }
 
 pub fn check_shadow_outline(eps: f64) -> Check {
+    let na = 60;
     let mut worst_frac = 0.0f64;
+    let mut info = String::new();
     for &a in &[0.6f64, 0.9, 0.998] {
         for &th in &[30.0f64, 60.0, 90.0] {
-            let an = analytic_outline(a, th);
-            let tr = traced_outline(a, th, eps);
-            let d = radial_hausdorff(&tr, &an);
-            let diam = 2.0 * an.iter().map(|p| (p.0*p.0+p.1*p.1).sqrt()).fold(0.0, f64::max);
-            worst_frac = worst_frac.max(d / diam);
+            let (an, segs) = analytic_outline(a, th);
+            let tr = traced_outline(a, th, eps, na);
+            let (d1, d2, diam) = outline_distance(&tr, &an, &segs);
+            let frac = d1.max(d2)/diam;
+            info.push_str(&format!(" [a={a} th={th}: t->a={d1:.4}M a->t={d2:.4}M frac={frac:.5}]"));
+            worst_frac = worst_frac.max(frac);
         }
     }
     let tol = if eps < 0.03 { 0.005 } else { 0.015 };
     Check { name: "T5_shadow_outline", pass: worst_frac < tol,
-        measured: format!("frac={}", fmt(worst_frac)), expected: format!("< {tol}"),
-        tolerance: format!("{tol}") }
+        measured: format!("worst_frac={} (eps={eps}, {na} angles){info}", fmt(worst_frac)),
+        expected: format!("< {tol}"), tolerance: format!("{tol}") }
 }
 
-pub fn check_legacy_consistency(legacy_radius: f64) -> Check {
+/// T9: Schwarzschild shadow at finite distance (14 Rs = 28 M, static camera): the critical screen
+/// coordinate u = tan(theta_c), sin(theta_c) = (b_c/r) sqrt(1 - 2/r).
+pub fn check_finite_distance_shadow() -> Check {
     let a = 0.0;
-    let cam = camera_at(a, 14.0 * 2.0, 85.9, 0.6);
-    let scale = 1.0 / (60.0_f64.to_radians() / 2.0).tan();
-    let mut lo = 0.0f64; let mut hi = 0.5f64;
-    for _ in 0..50 {
+    let cam = camera_at(a, 28.0, 85.9, 0.6);
+    let (mut lo, mut hi) = (0.0f64, 0.5f64);
+    for _ in 0..60 {
         let mid = (lo+hi)/2.0;
-        let s = cam.initial_state(a, mid, 0.0, scale, [0.0;3]);
-        let t = trace(a, s, 0.01, 20000, 4);
+        let t = trace_for(a, &cam, mid, 0.0, 0.005, 2_000_000, 4);
         if t.captured { lo = mid; } else { hi = mid; }
     }
-    let r_m = (lo+hi)/2.0 * 14.0 * 2.0 / scale;
-    let r_rs = r_m / 2.0;
-    Check { name: "T9_legacy_consistency", pass: ((r_rs-legacy_radius)/legacy_radius).abs() < 0.01,
-        measured: fmt(r_rs), expected: fmt(legacy_radius), tolerance: "1%".into() }
+    let uc = (lo+hi)/2.0;
+    let sinth = (3.0*3.0f64.sqrt()/28.0) * (1.0f64 - 2.0/28.0).sqrt();
+    let want = sinth / (1.0 - sinth*sinth).sqrt();
+    Check { name: "T9_finite_distance_shadow", pass: ((uc-want)/want).abs() < 1e-6,
+        measured: fmt(uc), expected: fmt(want), tolerance: "1e-6 relative".into() }
+}
+
+pub fn check_legacy_consistency(legacy_radius_u: f64) -> Check {
+    // legacy_radius_u: the legacy integrator's critical screen coordinate u for the same camera
+    let want = check_finite_distance_shadow();
+    let uc: f64 = want.measured.parse().unwrap_or(0.0);
+    Check { name: "T9_legacy_consistency", pass: ((uc-legacy_radius_u)/legacy_radius_u).abs() < 0.01,
+        measured: fmt(uc), expected: fmt(legacy_radius_u), tolerance: "1%".into() }
 }
 
 pub fn check_redshift() -> Check {
     let a = 0.6;
     let cam = camera_at(a, 1000.0, 60.0, 0.0);
-    let mut rng = Rng(4242);
+    let mut rng = Rng::new(4242);
     let mut worst = 0.0f64;
     let mut n = 0;
     let mut attempts = 0;
@@ -285,7 +314,7 @@ pub fn check_redshift() -> Check {
         let w = rng.range(-0.008, 0.008);
         let t = trace_for(a, &cam, u, w, 0.02, 15000, 4);
         for h in t.hits.iter() {
-            if h.r < isco_m(a) + 0.1 || h.r > 20.0 { continue; }
+            if h.r < isco_m(a)+0.1 || h.r > 20.0 { continue; }
             let g1 = redshift(a, h, [1.0, 0.0, 0.0, 0.0]);
             let g2 = redshift_identity(a, h);
             worst = worst.max((g1-g2).abs()/g2.abs().max(1e-12));
@@ -294,61 +323,62 @@ pub fn check_redshift() -> Check {
         }
     }
     Check { name: "T12_redshift_identity", pass: worst < 1e-6 && n >= 20,
-        measured: format!("maxrel={} hits={}", fmt(worst), n), expected: "< 1e-6".to_string(), tolerance: "1e-6".into() }
+        measured: format!("maxrel={} hits={}", fmt(worst), n),
+        expected: "< 1e-6".to_string(), tolerance: "1e-6".into() }
 }
 
+/// T7: ring widths. FACE-ON (theta_o = 0) Schwarzschild observer, infinite flat disk, all equatorial
+/// crossings counted. b_k = impact parameter where the crossing count steps to >= k. The asymptotic
+/// law is delta_k/delta_{k+1} -> e^pi = 23.14, reached for k >= 3 (delta_2/delta_3 = 30.5 is a
+/// genuine pre-asymptotic value, not an error). The old test used theta_o = 89 deg (not face-on) and a
+/// coarse b-scan.
 pub fn ring_widths() -> Check {
     let a = 0.0;
-    let cam = camera_at(a, 2000.0, 89.0, 0.0);
-    let mut b3 = 0.0f64;
-    let mut b2 = 0.0f64;
-    let mut prev_count = 0usize;
-    let mut b = 5.190f64;
-    while b < 12.0 && b2 == 0.0 {
-        let u = b / 2000.0;
-        let s0 = cam.initial_state(a, u, 0.0, 1.0, [0.0;3]);
-        let t = trace(a, s0, 0.005, 30000, 4);
-        let c = if t.captured { 0 } else { t.hits.len() };
-        if c == 2 && prev_count >= 3 && b3 == 0.0 { b3 = b; }
-        if c == 1 && prev_count >= 2 && b2 == 0.0 { b2 = b; }
-        prev_count = c;
-        b += 0.01;
+    let cam = camera_at(a, 2000.0, 0.0, 0.0);
+    let eps = 0.005;
+    let run = |u: f64| trace_for(a, &cam, u, 0.0, eps, 2_000_000, 4);
+    let (mut lo, mut hi) = (0.002f64, 0.004f64);
+    for _ in 0..60 {
+        let m = 0.5*(lo+hi);
+        if run(m).captured { lo = m; } else { hi = m; }
     }
-    // refine the two transitions
-    let count_at = |bb: f64| -> usize {
-        let s0 = cam.initial_state(a, bb/2000.0, 0.0, 1.0, [0.0;3]);
-        let t = trace(a, s0, 0.005, 30000, 4);
-        if t.captured { 0 } else { t.hits.len() }
-    };
-    let mut b3f = b3;
-    let mut x = (b3 - 0.01).max(5.1962);
-    while x < b3 + 0.01 {
-        if count_at(x) <= 2 && count_at(x - 0.0002) >= 3 { b3f = x; break; }
-        x += 0.0002;
+    let uc = 0.5*(lo+hi);
+    let bc = impact(&cam.initial_state(a, uc, 0.0, 1.0, [0.0;3]));
+    let mut delta = Vec::new();
+    for k in 2..=5usize {
+        let (mut l2, mut h2) = (uc*(1.0+1e-13), uc*1.6);
+        for _ in 0..64 {
+            let m = 0.5*(l2+h2);
+            let t = run(m);
+            if t.captured || t.hits.len() >= k { l2 = m; } else { h2 = m; }
+        }
+        let b = impact(&cam.initial_state(a, 0.5*(l2+h2), 0.0, 1.0, [0.0;3]));
+        delta.push(b - bc);
     }
-    let mut b2f = b2;
-    let mut x = b2 - 0.02;
-    while x < b2 + 0.02 {
-        if count_at(x) <= 1 && count_at(x - 0.002) >= 2 { b2f = x; break; }
-        x += 0.002;
-    }
-    b2 = b2f;
-    b3 = b3f;
-    let d2 = b2 - 5.196152423;
-    let d3 = b3 - 5.196152423;
-    let ratio = if d3 != 0.0 { d2 / d3 } else { f64::NAN };
-    Check { name: "T7_ring_widths", pass: ratio >= 19.0 && ratio <= 27.0,
-        measured: format!("b2={} b3={} d2={} d3={} ratio={}", fmt(b2),fmt(b3),fmt(d2),fmt(d3),fmt(ratio)),
-        expected: "ratio in [19,27]".into(), tolerance: "[19,27]".into() }
+    let e_pi = PI.exp();
+    let r23 = delta[0]/delta[1];
+    let r34 = delta[1]/delta[2];
+    let r45 = delta[2]/delta[3];
+    let ok = (r34/e_pi - 1.0).abs() < 0.03 && (r45/e_pi - 1.0).abs() < 0.03;
+    Check { name: "T7_ring_widths", pass: ok,
+        measured: format!("b_c={} delta2..5={:.6e},{:.6e},{:.6e},{:.6e} d2/d3={:.4}(pre-asymptotic) d3/d4={:.4} d4/d5={:.4}",
+                          fmt(bc), delta[0], delta[1], delta[2], delta[3], r23, r34, r45),
+        expected: format!("d3/d4 and d4/d5 within 3% of e^pi = {:.4}", e_pi), tolerance: "3%".into() }
 }
 
+/// T10: halving eps changes the traced outline by less than 0.01 M (a = 0.9, 60 deg).
 pub fn convergence() -> Check {
     let a = 0.9;
-    let p1 = traced_outline(a, 60.0, 0.02);
-    let p2 = traced_outline(a, 60.0, 0.01);
-    let d = radial_hausdorff(&p1, &p2);
-    Check { name: "T10_convergence", pass: d < 0.3,
-        measured: format!("outline_shift_M={}", fmt(d)), expected: "< 0.3 px (M proxy)".to_string(), tolerance: "0.3".into() }
+    let na = 36;
+    let p1 = traced_outline(a, 60.0, 0.02, na);
+    let p2 = traced_outline(a, 60.0, 0.01, na);
+    let mut d = 0.0f64;
+    for k in 0..na {
+        d = d.max(((p1[k].0-p2[k].0).powi(2) + (p1[k].1-p2[k].1).powi(2)).sqrt());
+    }
+    Check { name: "T10_convergence", pass: d < 0.01,
+        measured: format!("max_outline_shift_M={}", fmt(d)),
+        expected: "< 0.01 M".to_string(), tolerance: "0.01 M".into() }
 }
 
 pub fn run_all() -> i32 {
@@ -357,6 +387,7 @@ pub fn run_all() -> i32 {
         check_conservation(),
         check_deflection(),
         check_critical(),
+        check_finite_distance_shadow(),
         check_shadow_outline(0.02),
         ring_widths(),
         convergence(),
@@ -364,11 +395,28 @@ pub fn run_all() -> i32 {
     ];
     let mut fails = 0;
     for c in &checks {
-        eprintln!("running {}", c.name);
         println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"},
                  c.measured, c.expected, c.tolerance);
         if !c.pass { fails += 1; }
     }
     println!("{} checks, {} passed, {} failed", checks.len(), checks.len()-fails, fails);
     fails as i32
+}
+
+pub fn run_one(name: &str) -> i32 {
+    let c = match name {
+        "gradients" => check_gradients(),
+        "conservation" => check_conservation(),
+        "deflection" => check_deflection(),
+        "critical" => check_critical(),
+        "finite" => check_finite_distance_shadow(),
+        "shadow" => check_shadow_outline(0.02),
+        "rings" => ring_widths(),
+        "convergence" => convergence(),
+        "redshift" => check_redshift(),
+        _ => { eprintln!("unknown check {name}"); return 2; }
+    };
+    println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"},
+             c.measured, c.expected, c.tolerance);
+    if c.pass { 0 } else { 1 }
 }

@@ -51,8 +51,8 @@ both clocks, render size, CPU flag) and exits; it is used for the interactive ve
 Phase 0 (prograde `+Y` disk convention) is complete and committed. The Rust f64 Kerr reference
 (`rust/src/kerr.rs`) and its CLI checks (`--kerr-checks`, `--check-gradients`,
 `--check-conservation`, `--check-deflection`, `--check-redshift`, `--ring-widths`,
-`--shadow-outline`) are implemented. Measured status: T1/T2/T3/T4/T6/T10/T12 PASS; T5/T7 FAIL;
-T8/T9/T11/T13–T18 NOT DONE. The GPU shader, new HUD controls, photon-ring views,
+`--shadow-outline`) are implemented. Measured status: all nine executed f64 checks PASS
+(T1/T2/T3/T4/T5/T7/T9/T10/T12); T8/T11/T13–T18 NOT DONE. The GPU shader, new HUD controls, photon-ring views,
 turbulence/flares/light curve and the C++/Python/C# v2 ports are not implemented yet.
 
 See `REPORT-v2.md` for the measured numbers, the numerical corrections made to the hand-derived

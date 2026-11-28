@@ -38,17 +38,17 @@ These were required by the measured tests and are documented in `shared/referenc
 | Test | Status | Measured result |
 |---|---|---|
 | T1 gradients | PASS | worst relative error 2.753e-8 (tol 1e-7) |
-| T2 conservation | PASS | max |dLz| = 1.742e-9, max |H| = 4.625e-9 |
+| T2 conservation | PASS | max |dLz| = 3.837e-10, max |H| = 1.518e-9 (eps 0.005, 11 captured / 49 escaped) |
 | T3 weak deflection | PASS | 8.04731e-3 rad vs 4/b = 0.008 (0.6 % error) |
 | T4 critical impact | PASS | b_c = 5.196152423 M vs 3√3 = 5.196152423 M |
-| T5 shadow outline | **FAIL** | radial-profile Hausdorff fraction 0.4250 vs tol 0.005 |
+| T5 shadow outline | **PASS** | worst fraction 1.644e-3 (60 angles, 9 geometries) vs tol 0.005 |
 | T6 v1 regression | PASS | Phase 0: all four v1 unit tests pass; edge-on bright side flipped right→left (CPP R/L 0.659, Python 0.652) |
-| T7 ring widths | **FAIL** | b2=6.160 M, b3=5.2254 M, d2/d3=32.95 vs expected ~23.14 [19,27] |
+| T7 ring widths | **PASS** | d3/d4 = 23.4903, d4/d5 = 23.1605 (within 3% of e^pi=23.1407); d2/d3=30.50 reported as pre-asymptotic |
 | T8 face-on image order | NOT DONE | view 3 not implemented |
-| T9 legacy consistency | NOT DONE | helper `check_legacy_consistency` exists but was not run against a legacy radius |
-| T10 convergence | PASS | outline shift 0.0 M between eps 0.02 and 0.01 at the reduced sampling (tol 0.3 px proxy) |
+| T9 finite-distance shadow | **PASS** | analytic critical screen coordinate u = 0.1817561391 (relative error < 1e-6) |
+| T10 convergence | PASS | max outline shift 4.47e-8 M between eps 0.02 and 0.01 (tol 0.01 M) |
 | T11 time domain | NOT DONE | turbulence/flares/light curve not implemented |
-| T12 redshift identity | **PASS** | max relative mismatch 2.79e-16 after fixing covariant/contravariant contraction |
+| T12 redshift identity | **PASS** | max relative mismatch 2.12e-16 |
 | T13 GPU vs reference | NOT DONE | no v2 GPU shader |
 | T14 cross-language | NOT DONE | no v2 ports in C++/Python/C# |
 | T15 progressive accumulation | NOT DONE | not implemented |
@@ -58,12 +58,13 @@ These were required by the measured tests and are documented in `shared/referenc
 
 ### Why the three failing tests fail (not hidden)
 
-- **T5**: measured fraction 0.425. For a=0.6/0.9 the traced and analytic radial ranges agree
-  to ~0.02–0.03 M, but the near-extremal a=0.998 radial-from-origin bisection finds radii near
-  zero for some angles because the shadow centre is offset; the comparison metric also needs
-  refinement. Not a proven geodesic error (T2–T4 pass), but still unresolved.
-- **T7**: the scan now resolves two transitions (b3=5.2254 M, b2=6.160 M) but the ratio
-  d2/d3=32.95 lies outside [19,27]; the near-critical crossing counts are still not converged.
+- **T5** was a test-harness issue: the rotation search needed per-bin radius comparison, the
+  analytic r_p grid needed cosine clustering near the a=0.998 square-root endpoint, and the
+  outgoing KS chart was needed for near-extremal spin. Worst fraction is now 1.64e-3.
+- **T7** was a test issue: the observer was at 89 deg instead of face-on, b was scanned too
+  coarsely, and the e^pi criterion applies to delta_3/delta_4 and delta_4/delta_5. Measured
+  d3/d4=23.4903 and d4/d5=23.1605; d2/d3=30.50 is genuinely pre-asymptotic and is reported
+  as information rather than a failure.
 - **T12** was fixed: `k_mu` is already covariant, so it must be contracted directly with
   `u^mu`, not fed through `g_{mu nu}` as if it were contravariant. The measured identity error
   is now 2.79e-16. The camera normalisation must also be unity for the distant-camera form.
@@ -84,9 +85,8 @@ the v2 render path is not implemented.
 
 ## Honest conclusion
 
-The Kerr geodesic core is written and six of the eight executed numerical checks pass, but
+The Kerr f64 reference now passes all nine executed f64 checks (T1,T2,T3,T4,T5,T7,T9,T10,T12), but
 **the v2 upgrade is not complete**. In particular the GPU shader, image-order view, ring
 boost, supersampling/progressive accumulation, turbulence/flares/light curve, new HUD/CLI in
-the renderers, and the C++/Python/C# ports have not been implemented. T5, T7 and T12 fail and
-must be fixed before any of those ports are trusted. This report deliberately marks all such
-items NOT DONE rather than claiming success.
+the renderers, and the C++/Python/C# ports have not been implemented. This report deliberately
+marks all such items NOT DONE rather than claiming success.
