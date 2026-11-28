@@ -3,6 +3,7 @@ mod checks;
 mod cpu;
 mod gpu;
 mod kerr;
+mod kerr_cpu;
 mod params;
 mod physics;
 
@@ -69,6 +70,21 @@ struct Cli {
     #[arg(long)] check_redshift: bool,
     #[arg(long)] ring_widths: bool,
     #[arg(long)] shadow_outline: bool,
+    #[arg(long, default_value = "kerr")] integrator: String,
+    #[arg(long, default_value_t = 4)] rk: u32,
+    #[arg(long, default_value_t = 0.06)] eps: f32,
+    #[arg(long)] ring_quality: bool,
+    #[arg(long, default_value_t = 1)] ssaa: u32,
+    #[arg(long, default_value_t = 1.0)] ring_boost: f32,
+    #[arg(long, default_value_t = 8.0)] time_rate: f32,
+    #[arg(long, default_value_t = 0.0)] time: f64,
+    #[arg(long, default_value_t = 0.7)] turb: f32,
+    #[arg(long, default_value_t = 1.5)] corr: f32,
+    #[arg(long, default_value_t = 1.5)] flares: f32,
+    #[arg(long, default_value_t = 3.0)] flare_brightness: f32,
+    #[arg(long, default_value_t = 1)] seed: u64,
+    #[arg(long)] test_flat_disk: bool,
+    #[arg(long, default_value_t = 14.0)] dist_rs: f32,
     #[arg(long, default_value_t = 6.63)]
     log_mass: f32,
     #[arg(long, default_value_t = 6500.0)]
@@ -118,6 +134,19 @@ fn state_from_cli(cli: &Cli) -> AppState {
     st.render_scale = cli.render_scale;
     st.test_sky = cli.test_sky;
     st.auto_orbit = false;
+    st.integrator_kerr = cli.integrator != "legacy";
+    st.rk_order = cli.rk.clamp(2,4);
+    st.eps_s = cli.eps;
+    st.ring_quality = cli.ring_quality;
+    st.ring_boost = cli.ring_boost;
+    st.ssaa = cli.ssaa.clamp(0,2);
+    st.time_rate = cli.time_rate;
+    st.t_sim = cli.time;
+    st.turb_sigma = cli.turb;
+    st.turb_corr = cli.corr;
+    st.flare_rate = cli.flares;
+    st.flare_brightness = cli.flare_brightness;
+    st.seed = cli.seed;
     st
 }
 
@@ -221,7 +250,7 @@ fn run_screenshot(cli: &Cli) -> Result<()> {
     let h = cli.height.max(16);
     let params = st.params(w, h, 0.0);
 
-    if !cli.cpu {
+    if !cli.cpu && !st.integrator_kerr {
         match gpu::create_headless_device() {
             Ok((device, queue, name)) => {
                 println!("headless GPU: {name}");
@@ -257,8 +286,16 @@ fn run_screenshot(cli: &Cli) -> Result<()> {
         }
     }
 
-    let (cw, ch) = cpu::cpu_dims(cli.render_scale, w as f32 / h as f32);
-    let pixels = cpu::render_cpu(&params, cw, ch);
+    let (cw, ch) = if params.integrator_kerr {
+        kerr_cpu::kerr_cpu_dims(cli.render_scale, w as f32 / h as f32)
+    } else {
+        cpu::cpu_dims(cli.render_scale, w as f32 / h as f32)
+    };
+    let pixels = if params.integrator_kerr {
+        kerr_cpu::render_kerr(&params, cw, ch)
+    } else {
+        cpu::render_cpu(&params, cw, ch)
+    };
     let img = image::RgbaImage::from_raw(cw as u32, ch as u32, pixels)
         .context("CPU buffer size mismatch")?;
     let out = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);

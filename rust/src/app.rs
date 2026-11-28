@@ -5,6 +5,7 @@ use eframe::wgpu;
 
 use crate::cpu;
 use crate::gpu::GpuRenderer;
+use crate::kerr_cpu;
 use crate::params::{RenderParams, TIER_FRACTIONS};
 use crate::physics::{self, ObserverMode};
 
@@ -43,6 +44,20 @@ pub struct AppState {
     pub pitch: f32,
     pub tier: usize,
     pub test_sky: bool,
+    pub integrator_kerr: bool,
+    pub rk_order: u32,
+    pub eps_s: f32,
+    pub ring_quality: bool,
+    pub ring_boost: f32,
+    pub ssaa: u32,
+    pub t_sim: f64,
+    pub time_rate: f32,
+    pub paused: bool,
+    pub turb_sigma: f32,
+    pub turb_corr: f32,
+    pub flare_rate: f32,
+    pub flare_brightness: f32,
+    pub seed: u64,
 }
 
 impl Default for AppState {
@@ -74,6 +89,20 @@ impl Default for AppState {
             pitch: 0.16,
             tier: 0,
             test_sky: false,
+            integrator_kerr: true,
+            rk_order: 4,
+            eps_s: 0.06,
+            ring_quality: false,
+            ring_boost: 1.0,
+            ssaa: 2,
+            t_sim: 0.0,
+            time_rate: 8.0,
+            paused: false,
+            turb_sigma: 0.7,
+            turb_corr: 1.5,
+            flare_rate: 1.5,
+            flare_brightness: 3.0,
+            seed: 1,
         }
     }
 }
@@ -109,6 +138,21 @@ impl AppState {
             test_sky: self.test_sky,
             phase,
             tier: self.tier,
+            integrator_kerr: self.integrator_kerr,
+            rk_order: self.rk_order,
+            eps_s: self.eps_s,
+            ring_quality: self.ring_quality,
+            ring_boost: self.ring_boost,
+            ssaa: self.ssaa,
+            t_sim: self.t_sim,
+            time_rate: self.time_rate,
+            paused: self.paused,
+            turb_sigma: self.turb_sigma,
+            turb_corr: self.turb_corr,
+            flare_rate: self.flare_rate,
+            flare_brightness: self.flare_brightness,
+            seed: self.seed,
+            test_flat_disk: false,
         }
     }
 }
@@ -608,6 +652,7 @@ impl eframe::App for App {
             self.state.yaw += 0.06 * dt;
         }
         self.phase += dt * self.state.rotation * 0.5;
+        if !self.state.paused { self.state.t_sim += (dt * self.state.time_rate) as f64; }
         let rate = physics::clock_rate(self.state.observer, self.state.dist as f64) as f32;
         self.tau += (dt * rate) as f64;
         self.t += dt as f64;
@@ -686,8 +731,16 @@ impl eframe::App for App {
             self.last_render_size = (gw, gh);
         } else if !black {
             // CPU path
-            let (cw, ch) = cpu::cpu_dims(self.state.render_scale, aspect);
-            let pixels = cpu::render_cpu(&params, cw, ch);
+            let (cw, ch) = if self.state.integrator_kerr {
+                kerr_cpu::kerr_cpu_dims(self.state.render_scale, aspect)
+            } else {
+                cpu::cpu_dims(self.state.render_scale, aspect)
+            };
+            let pixels = if self.state.integrator_kerr {
+                kerr_cpu::render_kerr(&params, cw, ch)
+            } else {
+                cpu::render_cpu(&params, cw, ch)
+            };
             let img = egui::ColorImage::from_rgba_unmultiplied([cw, ch], &pixels);
             if let Some(t) = &mut self.cpu_tex {
                 t.set(img, egui::TextureOptions::LINEAR);

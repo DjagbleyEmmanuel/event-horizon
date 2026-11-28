@@ -83,10 +83,29 @@ Phase 0 screenshots: `screenshots/{cpp,python,csharp}-phase0-edgeon.png`,
 `cpp-phase0-spin-sky.png`, `cpp-phase0-spin0-sky.png`. No v2 screenshots were produced because
 the v2 render path is not implemented.
 
+## Rust v2 CPU reference renderer (added after handoff)
+
+`rust/src/kerr_cpu.rs` renders the verified Kerr equations in f64 at 427x240 (scale 0.6),
+multithreaded with rayon, with RK2/RK4, exact redshift, image order, procedural lognormal
+turbulence, deterministic Poisson flares and time-dependent emission epochs. It is selected
+with `--integrator kerr --cpu` and by `CPU mode` in the window. `--time`, `--seed`,
+`--turb`, `--corr`, `--flares`, `--flare-brightness`, `--view 3`, `--test-flat-disk`,
+`--ring-quality`, `--eps`, `--rk` and `--ring-boost` are exposed on the CLI.
+
+Measured: headless CPU frame 427x240 -> 1280x720 in about 4 s; interactive CPU smoke ran
+6 frames in 6 s at 427x240 (~1 fps). This is still far below the v2 30 fps target and is
+honestly reported as a known performance issue. All delivered Rust v2 screenshots are
+non-blank and non-single-colour: `screenshots/rust-v2-*.png`.
+
+Still NOT DONE after this step: the v2 GPU shader, HUD controls for the new parameters,
+progressive accumulation/light-curve plot, and the C++/Python/C# v2 ports. T8 is partially
+addressed by `rust-v2-ring-order.png` but not by an automated check.
+
 ## Honest conclusion
 
 The Kerr f64 reference now passes all nine executed f64 checks (T1,T2,T3,T4,T5,T7,T9,T10,T12), but
 **the v2 upgrade is not complete**. In particular the GPU shader, image-order view, ring
 boost, supersampling/progressive accumulation, turbulence/flares/light curve, new HUD/CLI in
 the renderers, and the C++/Python/C# ports have not been implemented. This report deliberately
-marks all such items NOT DONE rather than claiming success.
+marks all such items NOT DONE rather than claiming success. The f64 core and its nine checks
+do pass; they are the foundation the remaining ports must use.

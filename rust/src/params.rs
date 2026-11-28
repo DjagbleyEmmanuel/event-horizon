@@ -32,6 +32,22 @@ pub struct RenderParams {
     pub test_sky: bool,
     pub phase: f32,
     pub tier: usize,
+    // v2
+    pub integrator_kerr: bool,
+    pub rk_order: u32,
+    pub eps_s: f32,
+    pub ring_quality: bool,
+    pub ring_boost: f32,
+    pub ssaa: u32,
+    pub t_sim: f64,
+    pub time_rate: f32,
+    pub paused: bool,
+    pub turb_sigma: f32,
+    pub turb_corr: f32,
+    pub flare_rate: f32,
+    pub flare_brightness: f32,
+    pub seed: u64,
+    pub test_flat_disk: bool,
 }
 
 impl RenderParams {
