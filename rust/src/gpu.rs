@@ -3,6 +3,8 @@ use bytemuck::{Pod, Zeroable};
 use eframe::wgpu;
 
 use crate::params::RenderParams;
+use crate::kerr::{self, app_to_kerr, Vec3 as KVec3};
+use crate::kerr_cpu;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -46,6 +48,10 @@ pub struct GpuRenderer {
     present_bgl: wgpu::BindGroupLayout,
     bloom_bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    kerr_pipeline: Option<wgpu::ComputePipeline>,
+    kerr_uniform: Option<wgpu::Buffer>,
+    kerr_out: Option<wgpu::Buffer>,
+    kerr_bind: Option<wgpu::BindGroup>,
     targets: Option<Targets>,
     pub adapter_name: String,
 }
@@ -295,6 +301,28 @@ impl GpuRenderer {
             ..Default::default()
         });
 
+        let kerr_pipeline = match device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("kerr"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("kerr.wgsl").into()),
+        }) {
+            module => Some(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("kerr"),
+                layout: None,
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            })),
+        };
+        let kerr_uniform = Some(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kerr-uniform"),
+            size: 720,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+        let kerr_out: Option<wgpu::Buffer> = None;
+        let kerr_bind: Option<wgpu::BindGroup> = None;
+
         Ok(Self {
             device,
             queue,
@@ -309,6 +337,10 @@ impl GpuRenderer {
             present_bgl,
             bloom_bgl,
             sampler,
+            kerr_pipeline,
+            kerr_uniform,
+            kerr_out,
+            kerr_bind,
             targets: None,
             adapter_name,
         })
@@ -627,4 +659,105 @@ impl GpuRenderer {
         buffer.unmap();
         Ok((w, h, out))
     }
+    /// Render one frame with the Kerr WGSL compute shader; returns RGBA8 (top-down).
+    pub fn render_kerr(&mut self, p: &RenderParams) -> Result<Vec<u8>> {
+        let pipe = self.kerr_pipeline.as_ref().ok_or_else(|| anyhow!("no Kerr pipeline"))?;
+        let ubuf = self.kerr_uniform.as_ref().ok_or_else(|| anyhow!("no Kerr uniform buffer"))?;
+        let w = p.width.max(1) as u32;
+        let h = p.height.max(1) as u32;
+        let out_size = w as u64 * h as u64 * 2 * 16;
+
+        let out = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kerr-out"), size: out_size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("kerr-bind"), layout: &pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: ubuf.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: out.as_entire_binding() },
+            ],
+        });
+
+        let a = p.spin as f64;
+        let ap = p.camera_pos();
+        let app_pos = [ap[0] as f64, ap[1] as f64, ap[2] as f64];
+        let pk = app_to_kerr(app_pos);
+        let forward = pk.mul(-1.0).normalized();
+        let mut right = forward.cross(KVec3(0.0, 0.0, 1.0));
+        if right.norm() < 1e-9 { right = KVec3(1.0, 0.0, 0.0); }
+        let right = right.normalized();
+        let up = right.cross(forward);
+        let cam = kerr::Camera::new(a, app_pos, p.observer, forward, right, up);
+        let eps = if p.ring_quality { 0.03 } else { p.eps_s as f64 };
+        let steps = if p.ring_quality { 900 } else { p.effective_steps() };
+        let flares = kerr_cpu::make_flares(p);
+        let mut u: Vec<f32> = Vec::with_capacity(180);
+        u.extend_from_slice(&[w as f32, h as f32, 0.0, 0.0]);
+        u.extend_from_slice(&[cam.pos.0 as f32, cam.pos.1 as f32, cam.pos.2 as f32, 0.0]);
+        for v in [cam.u, cam.ef, cam.er, cam.eu] {
+            u.extend_from_slice(&[v[0] as f32, v[1] as f32, v[2] as f32, v[3] as f32]);
+        }
+        u.extend_from_slice(&[p.spin, kerr::horizon_rs_m(a) as f32, kerr::isco_m(a) as f32,
+            1.0 / (p.fov_deg.to_radians() * 0.5).tan()]);
+        u.extend_from_slice(&[eps as f32, steps as f32, p.t_sim as f32, p.turb_sigma]);
+        u.extend_from_slice(&[p.turb_corr, flares.len() as f32, p.ring_boost, p.brightness]);
+        u.extend_from_slice(&[p.temp, p.doppler, 26.0, if p.disk { 1.0 } else { 0.0 }]);
+        let spot = if p.hotspot { [6.0, 1.0, 0.5, 2.0 * p.flare_brightness] } else { [0.0; 4] };
+        u.extend_from_slice(&[if p.hotspot { 1.0 } else { 0.0 }, p.rk_order as f32, p.view as f32,
+            if p.test_sky { 1.0 } else if p.stars { 0.0 } else { 2.0 }]);
+        u.extend_from_slice(&spot);
+        u.extend_from_slice(&[0.0, 0.0, 0.0, 0.0]);
+        for i in 0..32 {
+            let f = flares.get(i / 2);
+            let v = if i % 2 == 0 {
+                f.map(|x| [x.r0 as f32, x.phi0 as f32, x.t0 as f32, x.amp as f32])
+            } else {
+                f.map(|x| [x.tau_r as f32, x.tau_d as f32, x.sig_r as f32, x.sig_phi as f32])
+            };
+            u.extend_from_slice(&v.unwrap_or([0.0; 4]));
+        }
+        self.queue.write_buffer(ubuf, 0, bytemuck::cast_slice(&u));
+
+        let read = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kerr-read"), size: out_size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipe);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups((w + 7) / 8, (h + 7) / 8, 1);
+        }
+        enc.copy_buffer_to_buffer(&out, 0, &read, 0, out_size);
+        self.queue.submit(Some(enc.finish()));
+        let slice = read.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| { let _ = tx.send(r); });
+        self.device.poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| anyhow!("poll failed: {e:?}"))?;
+        rx.recv().map_err(|e| anyhow!("map channel failed: {e}"))?
+            .map_err(|e| anyhow!("buffer map failed: {e}"))?;
+        let data = slice.get_mapped_range();
+        let floats: &[f32] = bytemuck::cast_slice(&data);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for i in 0..(w * h) as usize {
+            let c = [floats[8*i], floats[8*i+1], floats[8*i+2]];
+            for ch in 0..3 {
+                let mut v = c[ch] * p.exposure;
+                v = if p.aces {
+                    (v * (2.51 * v + 0.03) / (v * (2.43 * v + 0.59) + 0.14)).clamp(0.0, 1.0)
+                } else { 1.0 - (-v).exp() };
+                rgba[i*4+ch] = (v.powf(1.0/2.2).clamp(0.0,1.0) * 255.0) as u8;
+            }
+            rgba[i*4+3] = 255;
+        }
+        drop(data);
+        read.unmap();
+        Ok(rgba)
+    }
+
 }

@@ -6,9 +6,9 @@ use crate::physics;
 use rayon::prelude::*;
 
 #[derive(Clone, Copy)]
-struct Flare {
-    r0: f64, phi0: f64, t0: f64, amp: f64,
-    tau_r: f64, tau_d: f64, sig_r: f64, sig_phi: f64,
+pub struct Flare {
+    pub r0: f64, pub phi0: f64, pub t0: f64, pub amp: f64,
+    pub tau_r: f64, pub tau_d: f64, pub sig_r: f64, pub sig_phi: f64,
 }
 
 struct Rng(u64);
@@ -23,7 +23,7 @@ impl Rng {
     fn range(&mut self, a: f64, b: f64) -> f64 { a + (b - a) * self.next() }
 }
 
-fn make_flares(p: &RenderParams) -> Vec<Flare> {
+pub fn make_flares(p: &RenderParams) -> Vec<Flare> {
     let mut rng = Rng::new(p.seed);
     let mut out = Vec::new();
     let rate = (p.flare_rate / 100.0) as f64; // per M

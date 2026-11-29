@@ -258,6 +258,29 @@ fn run_screenshot(cli: &Cli) -> Result<()> {
     let h = cli.height.max(16);
     let params = st.params(w, h, 0.0);
 
+    if !cli.cpu && st.integrator_kerr {
+        match gpu::create_headless_device() {
+            Ok((device, queue, name)) => {
+                println!("headless GPU: {name}");
+                match gpu::GpuRenderer::new(device, queue, wgpu::TextureFormat::Rgba8UnormSrgb, name) {
+                    Ok(mut renderer) => match renderer.render_kerr(&params) {
+                        Ok(pixels) => {
+                            save_rgba(&path, w, h, &pixels)?;
+                            println!("wrote {} ({}x{}, Kerr GPU)", path.display(), w, h);
+                            return Ok(());
+                        }
+                        Err(e) => eprintln!("Kerr GPU render failed: {e:#}"),
+                    },
+                    Err(e) => eprintln!("GPU renderer failed: {e:#}"),
+                }
+                eprintln!("Falling back to the multithreaded CPU renderer.");
+            }
+            Err(e) => {
+                eprintln!("GPU unavailable: {e:#}");
+                eprintln!("Falling back to the multithreaded CPU renderer.");
+            }
+        }
+    }
     if !cli.cpu && !st.integrator_kerr {
         match gpu::create_headless_device() {
             Ok((device, queue, name)) => {

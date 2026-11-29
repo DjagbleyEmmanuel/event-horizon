@@ -49,12 +49,12 @@ These were required by the measured tests and are documented in `shared/referenc
 | T10 convergence | PASS | max outline shift 4.47e-8 M between eps 0.02 and 0.01 (tol 0.01 M) |
 | T11a–e time domain | PASS | determinism exact; shear 3.39x; period 96.093 M; echo delay 26.42 M; far-side emission 23.13 M earlier |
 | T12 redshift identity | **PASS** | max relative mismatch 2.12e-16 |
-| T13 GPU vs reference | PASS | WGSL and GLSL vs f64: worst mean display diff 0.0444% (ergo_out), order counts identical ≥99.92% |
+| T13 GPU vs reference | PASS | WGSL and GLSL vs f64: worst mean display diff 0.0444% (ergo_out), order counts identical ≥99.92%; live app Kerr GPU screenshot produced |
 | T14 cross-language | PARTIAL | Python/moderngl GLSL and Rust/wgpu WGSL agree with f64 (≤0.044%); C++ harness blocked by missing OSMesa headers; C# not ported |
 | T15 progressive accumulation | NOT DONE | not implemented |
 | T16 no NaNs/blanks | NOT DONE for v2 | v1 images still pass; v2 states not rendered |
-| T17 fallback/smoke | PARTIAL | v2 HUD runs 60 fps GPU smoke; CPU fallback renders but ~1 fps; light-curve plot absent |
-| T18 performance table | PARTIAL | Measured: legacy GPU 363 frames/6 s (60 fps); legacy CPU, Kerr RK2/RK4 6 frames/6 s at 427x240 (~1 fps). Shader timings on llvmpipe: RK4 165 ms, RK2 86 ms per 160x90 frame. Real-GPU Kerr app numbers unknown |
+| T17 fallback/smoke | PARTIAL | v2 HUD runs Kerr GPU smoke (177 frames / 6 s, 30 fps at 611x344) and legacy GPU 60 fps; CPU fallback renders but ~1 fps; light-curve plot absent |
+| T18 performance | PARTIAL | Real GPU (GTX 1050): legacy 363 frames/6 s (60 fps); Kerr RK4 176-177 frames/6 s (~30 fps) at 611x344, ring quality also ~30 fps. CPU fallback ~1 fps at 427x240. llvmpipe shader: RK4 165 ms, RK2 86 ms per 160x90 frame |
 
 ### Why the three failing tests fail (not hidden)
 
@@ -122,6 +122,8 @@ do pass; they are the foundation the remaining ports must use.
   `--integrator`, `--rk`, `--eps`, `--ring-quality`, `--view 3`, `--time`, `--turb`,
   `--corr`, `--flares`, `--seed`, `--check-legacy`, `--check-orders`, `--time-checks`.
 
-Still not done: the app's GPU path still uses the **legacy** shader; the Kerr WGSL shader
-exists as a separate compute harness, not as the live window renderer. No light-curve HUD
-plot or async readback. No v2 C++ app, Python app or C# code. No real-GPU T18.
+The live Rust GPU path now uses the Kerr WGSL compute shader (`GpuRenderer::render_kerr`),
+with headless screenshots and a `rust-v2-kerr-gpu.png` sample. It reaches ~30 fps at tier 0
+on this machine. The Kerr shader still lacks thick disk, jet, observer aberration, bloom and
+the tone-map toggle; those remain available only on the legacy path. There is still no
+light-curve HUD plot or async readback, and no v2 C++ app, Python app or C# code.

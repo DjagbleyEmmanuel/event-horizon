@@ -55,7 +55,7 @@ Phase 0 (prograde `+Y` disk convention) is complete and committed. The Rust f64 
 (T1/T2/T3/T4/T5/T7/T9/T10/T12); T8/T11/T13–T18 NOT DONE. The GPU shader, new HUD controls, photon-ring views,
 turbulence/flares/light curve and the C++/Python/C# v2 ports are not implemented yet.
 
-The Rust CPU Kerr renderer is available with `--integrator kerr --cpu` and exposes
+The live Rust GPU path now uses the Kerr WGSL shader; the Rust CPU Kerr renderer is available with `--integrator kerr --cpu` and exposes
 `--time`, `--seed`, `--turb`, `--corr`, `--flares`, `--flare-brightness`, `--view 3`,
 `--test-flat-disk`, `--ring-quality`, `--eps`, `--rk` and `--ring-boost`.
 A separate `kerr-v2/` tree contains the f64 reference, scene/time checks, GLSL/WGSL Kerr

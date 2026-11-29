@@ -745,7 +745,21 @@ impl eframe::App for App {
 
         // --- GPU / CPU image ---------------------------------------------
         let mut drawn = false;
-        if !black && !self.cpu_mode {
+        let mut kerr_gpu_pixels: Option<Vec<u8>> = None;
+        if !black && !self.cpu_mode && self.state.integrator_kerr {
+            if let Some(gpu) = &mut self.gpu {
+                match gpu.render_kerr(&params) {
+                    Ok(px) => { kerr_gpu_pixels = Some(px); }
+                    Err(e) => {
+                        let msg = format!("Kerr GPU render failed: {e}");
+                        eprintln!("{msg}");
+                        self.gpu_error = Some(msg);
+                        self.cpu_mode = true;
+                    }
+                }
+            }
+        }
+        if !black && !self.cpu_mode && !self.state.integrator_kerr {
             let mut failed: Option<String> = None;
             if let Some(gpu) = &mut self.gpu {
                 match gpu.render(&params, true) {
@@ -763,7 +777,14 @@ impl eframe::App for App {
         }
 
         let mut image_id: Option<egui::TextureId> = None;
-        if drawn {
+        if let Some(pixels) = kerr_gpu_pixels {
+            let (gw, gh) = (params.width as usize, params.height as usize);
+            let img = egui::ColorImage::from_rgba_unmultiplied([gw, gh], &pixels);
+            if let Some(t) = &mut self.cpu_tex { t.set(img, egui::TextureOptions::LINEAR); }
+            else { self.cpu_tex = Some(ctx.load_texture("kerr-gpu-frame", img, egui::TextureOptions::LINEAR)); }
+            image_id = self.cpu_tex.as_ref().map(|t| t.id());
+            self.last_render_size = (gw as u32, gh as u32);
+        } else if drawn {
             let (gw, gh) = self.gpu.as_ref().unwrap().render_size();
             if self.present_id.is_none() || self.present_size != (gw, gh) {
                 if let Some(view) = self.gpu.as_ref().and_then(|g| g.present_view()).cloned() {
