@@ -62,10 +62,7 @@ impl RenderParams {
 
     pub fn beta(&self) -> [f32; 3] {
         let p = self.camera_pos();
-        let b = physics::observer_beta(
-            self.observer,
-            [p[0] as f64, p[1] as f64, p[2] as f64],
-        );
+        let b = physics::observer_beta(self.observer, [p[0] as f64, p[1] as f64, p[2] as f64]);
         [b[0] as f32, b[1] as f32, b[2] as f32]
     }
 

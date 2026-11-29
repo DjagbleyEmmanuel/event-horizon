@@ -108,6 +108,7 @@ fn clampf(x: f32, a: f32, b: f32) -> f32 {
     x.max(a).min(b)
 }
 
+#[allow(clippy::approx_constant)]
 fn h31(p_in: V3) -> f32 {
     let mut p = (p_in * 0.3183099 + V3::splat(0.1)).fract();
     p = p * 17.0;
@@ -126,8 +127,16 @@ fn n3(x: V3) -> f32 {
     let h101 = h31(i + V3::new(1.0, 0.0, 1.0));
     let h011 = h31(i + V3::new(0.0, 1.0, 1.0));
     let h111 = h31(i + V3::new(1.0, 1.0, 1.0));
-    let a = mix(mix(V3::splat(h000), V3::splat(h100), f.x), mix(V3::splat(h010), V3::splat(h110), f.x), f.y);
-    let b = mix(mix(V3::splat(h001), V3::splat(h101), f.x), mix(V3::splat(h011), V3::splat(h111), f.x), f.y);
+    let a = mix(
+        mix(V3::splat(h000), V3::splat(h100), f.x),
+        mix(V3::splat(h010), V3::splat(h110), f.x),
+        f.y,
+    );
+    let b = mix(
+        mix(V3::splat(h001), V3::splat(h101), f.x),
+        mix(V3::splat(h011), V3::splat(h111), f.x),
+        f.y,
+    );
     mix(a, b, f.z).x
 }
 
@@ -162,7 +171,11 @@ fn bb(k: f32) -> V3 {
     } else {
         0.543206 * (t - 10.0).max(1.0).ln() - 1.196254
     };
-    let c = V3::new(clampf(r, 0.0, 1.0), clampf(g, 0.0, 1.0), clampf(b, 0.0, 1.0));
+    let c = V3::new(
+        clampf(r, 0.0, 1.0),
+        clampf(g, 0.0, 1.0),
+        clampf(b, 0.0, 1.0),
+    );
     V3::new(c.x.powf(2.2), c.y.powf(2.2), c.z.powf(2.2))
 }
 
@@ -196,9 +209,7 @@ fn starf(d: V3) -> V3 {
 fn sky(d: V3, stars: f32) -> V3 {
     let b = d.dot(V3::new(0.35, 0.8, 0.3).normalize());
     let m = (-b * b * 14.0).exp() * (0.25 + 0.9 * fbm(d * 5.0));
-    (V3::new(0.55, 0.5, 0.7) * (m * 0.22)
-        + V3::new(0.9, 0.55, 0.4) * (m * m * 0.12)
-        + starf(d))
+    (V3::new(0.55, 0.5, 0.7) * (m * 0.22) + V3::new(0.9, 0.55, 0.4) * (m * m * 0.12) + starf(d))
         * stars
 }
 
@@ -244,8 +255,7 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
                 let bh = bvec / bm;
                 let pa = v.dot(bh);
                 let gm = 1.0 / (1.0 - bm * bm).sqrt();
-                v = (bh * ((pa + bm) / (1.0 + bm * pa))
-                    + (v - bh * pa) / (gm * (1.0 + bm * pa)))
+                v = (bh * ((pa + bm) / (1.0 + bm * pa)) + (v - bh * pa) / (gm * (1.0 + bm * pa)))
                     .normalize();
             }
 
@@ -269,7 +279,8 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
                 }
                 let dt = clampf(0.07 * (r - rh + 0.15), 0.015, 2.5);
                 let mut a = pos * (-1.5 * h2 / (r * r * r * r * r));
-                a = a + v.cross((pos * (3.0 * pos.y / r) / r - V3::new(0.0, 1.0, 0.0)) / (r * r * r))
+                a = a + v
+                    .cross((pos * (3.0 * pos.y / r) / r - V3::new(0.0, 1.0, 0.0)) / (r * r * r))
                     * (lens * p.spin * 0.5);
                 let vraw = v + a * dt;
                 let vn = vraw.normalize();
@@ -286,8 +297,11 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
                         let qz = rr * a2.sin();
                         let n = fbm(V3::new(qx * 1.6, 0.3, qz * 1.6));
                         let bd = n3(V3::new(rr * 7.0, 0.0, 2.0));
-                        let dens = mixf(0.22 * (2.0 * (rr - rin).min(0.0)).exp(), 1.0, smoothstep(rin, rin + 0.5, rr))
-                            * (1.0 - smoothstep(rout * 0.55, rout, rr))
+                        let dens = mixf(
+                            0.22 * (2.0 * (rr - rin).min(0.0)).exp(),
+                            1.0,
+                            smoothstep(rin, rin + 0.5, rr),
+                        ) * (1.0 - smoothstep(rout * 0.55, rout, rr))
                             * (0.35 + 1.1 * n)
                             * (0.7 + 0.6 * bd);
                         let tm = (rin / rr).powf(0.75)
@@ -304,9 +318,8 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
                         } else {
                             1.0
                         };
-                        let em = bb(t_k * tm * sh) * (sh.powf(4.0) * tm * tm * br * 2.6
-                            * (0.6 + 0.8 * n)
-                            * hotspot);
+                        let em = bb(t_k * tm * sh)
+                            * (sh.powf(4.0) * tm * tm * br * 2.6 * (0.6 + 0.8 * n) * hotspot);
                         let al = clampf(dens * 0.9, 0.0, 1.0);
                         col = col + em * (tr * al);
                         tr *= 1.0 - al * 0.9;

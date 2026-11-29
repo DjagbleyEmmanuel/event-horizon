@@ -5,10 +5,10 @@ use eframe::wgpu;
 
 use crate::cpu;
 use crate::gpu::GpuRenderer;
-use crate::settings;
 use crate::kerr_cpu;
 use crate::params::{RenderParams, TIER_FRACTIONS};
 use crate::physics::{self, ObserverMode};
+use crate::settings;
 
 const PANEL_BG: egui::Color32 = egui::Color32::from_rgba_premultiplied(8, 12, 20, 214);
 const BORDER: egui::Color32 = egui::Color32::from_rgba_premultiplied(120, 190, 255, 71);
@@ -120,7 +120,9 @@ impl AppState {
     pub fn params(&self, w: u32, h: u32, phase: f32) -> RenderParams {
         let effective_fov = if self.auto_zoom {
             ((self.fov as f64 * 14.0 / self.dist.max(1.0) as f64) as f32).clamp(8.0, self.fov)
-        } else { self.fov };
+        } else {
+            self.fov
+        };
         RenderParams {
             width: w,
             height: h,
@@ -203,7 +205,11 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, force_cpu: bool, smoke_seconds: Option<f32>) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        force_cpu: bool,
+        smoke_seconds: Option<f32>,
+    ) -> Self {
         setup_style(&cc.egui_ctx);
         let mut gpu = None;
         let mut gpu_error = None;
@@ -259,7 +265,8 @@ impl App {
             plunging: false,
             show_hud: true,
             frame_count: 0,
-            smoke_deadline: smoke_seconds.map(|s| Instant::now() + std::time::Duration::from_secs_f32(s)),
+            smoke_deadline: smoke_seconds
+                .map(|s| Instant::now() + std::time::Duration::from_secs_f32(s)),
             save_timer: 0.0,
             force_cpu,
         };
@@ -286,7 +293,11 @@ impl App {
         });
         rows.push(TelRow {
             label: "Distance".into(),
-            value: format!("{} Rs · {}", physics::sig3(s.dist as f64), physics::fmt_distance_km(rs_km * s.dist as f64)),
+            value: format!(
+                "{} Rs · {}",
+                physics::sig3(s.dist as f64),
+                physics::fmt_distance_km(rs_km * s.dist as f64)
+            ),
             color: TEXT,
         });
         rows.push(TelRow {
@@ -306,7 +317,10 @@ impl App {
         });
         rows.push(TelRow {
             label: "Escape velocity".into(),
-            value: format!("{:.1} % c", physics::escape_velocity_fraction(s.dist as f64) * 100.0),
+            value: format!(
+                "{:.1} % c",
+                physics::escape_velocity_fraction(s.dist as f64) * 100.0
+            ),
             color: TEXT,
         });
         rows.push(TelRow {
@@ -332,7 +346,11 @@ impl App {
         let crossed = s.dist < rh as f32 || (s.observer == ObserverMode::FreeFall && s.dist < 0.97);
         rows.push(TelRow {
             label: "Status".into(),
-            value: if crossed { "HORIZON CROSSED".into() } else { "stable orbit".into() },
+            value: if crossed {
+                "HORIZON CROSSED".into()
+            } else {
+                "stable orbit".into()
+            },
             color: if crossed { ACCENT } else { DIM },
         });
         rows.push(TelRow {
@@ -368,23 +386,37 @@ impl App {
         });
         rows.push(TelRow {
             label: "T_sim".into(),
-            value: format!("{:.1} M / {}", self.state.t_sim,
-                physics::fmt_time(self.state.t_sim * 4.925e-6 * 10.0f64.powf(s.log_mass as f64))),
+            value: format!(
+                "{:.1} M / {}",
+                self.state.t_sim,
+                physics::fmt_time(self.state.t_sim * 4.925e-6 * 10.0f64.powf(s.log_mass as f64))
+            ),
             color: TEXT,
         });
         rows.push(TelRow {
             label: "Active flares".into(),
-            value: format!("{}", (self.state.flare_rate * self.state.t_sim as f32 / 100.0).floor() as i32),
+            value: format!(
+                "{}",
+                (self.state.flare_rate * self.state.t_sim as f32 / 100.0).floor() as i32
+            ),
             color: TEXT,
         });
         rows.push(TelRow {
             label: "Integrator".into(),
-            value: if self.state.integrator_kerr { format!("Kerr RK{}", self.state.rk_order) } else { "Legacy".into() },
+            value: if self.state.integrator_kerr {
+                format!("Kerr RK{}", self.state.rk_order)
+            } else {
+                "Legacy".into()
+            },
             color: TEXT,
         });
         rows.push(TelRow {
             label: "GPU".into(),
-            value: if self.cpu_mode { "CPU safe mode".into() } else { self.adapter_name.clone() },
+            value: if self.cpu_mode {
+                "CPU safe mode".into()
+            } else {
+                self.adapter_name.clone()
+            },
             color: if self.cpu_mode { ACCENT } else { DIM },
         });
         self.telemetry = rows;
@@ -461,7 +493,11 @@ impl App {
             if btn(ui, "Reset").clicked() {
                 self.reset();
             }
-            let label = if self.cpu_mode { "GPU mode" } else { "CPU mode" };
+            let label = if self.cpu_mode {
+                "GPU mode"
+            } else {
+                "CPU mode"
+            };
             if btn(ui, label).clicked() {
                 if self.cpu_mode {
                     self.try_gpu_retry(frame);
@@ -473,17 +509,29 @@ impl App {
 
         if let Some(e) = &self.gpu_error {
             ui.add_space(4.0);
-            ui.label(egui::RichText::new(format!("GPU: {e}")).color(ACCENT).size(9.5));
+            ui.label(
+                egui::RichText::new(format!("GPU: {e}"))
+                    .color(ACCENT)
+                    .size(9.5),
+            );
         }
 
         ui.spacing_mut().slider_width = 132.0;
 
         section(ui, "INTEGRATOR");
         egui::ComboBox::from_id_salt("integrator")
-            .selected_text(if self.state.integrator_kerr { "Kerr (accurate)" } else { "Legacy (approximate)" })
+            .selected_text(if self.state.integrator_kerr {
+                "Kerr (accurate)"
+            } else {
+                "Legacy (approximate)"
+            })
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.state.integrator_kerr, true, "Kerr (accurate)");
-                ui.selectable_value(&mut self.state.integrator_kerr, false, "Legacy (approximate)");
+                ui.selectable_value(
+                    &mut self.state.integrator_kerr,
+                    false,
+                    "Legacy (approximate)",
+                );
             });
         ui.add(egui::Slider::new(&mut self.state.eps_s, 0.005..=0.15).text("Adaptive eps"));
 
@@ -557,28 +605,54 @@ impl App {
 
         section(ui, "IMAGE");
         ui.checkbox(&mut self.state.ring_quality, "Ring quality (900 steps)");
-        ui.add(egui::Slider::new(&mut self.state.ring_boost, 1.0..=20.0).text("Ring boost (visual only)"));
+        ui.add(
+            egui::Slider::new(&mut self.state.ring_boost, 1.0..=20.0)
+                .text("Ring boost (visual only)"),
+        );
         egui::ComboBox::from_id_salt("ssaa")
-            .selected_text(match self.state.ssaa { 0 => "Off", 1 => "2x2", _ => "Progressive" })
+            .selected_text(match self.state.ssaa {
+                0 => "Off",
+                1 => "2x2",
+                _ => "Progressive",
+            })
             .show_ui(ui, |ui| {
                 ui.selectable_value(&mut self.state.ssaa, 0, "Off");
                 ui.selectable_value(&mut self.state.ssaa, 1, "2x2");
                 ui.selectable_value(&mut self.state.ssaa, 2, "Progressive");
             });
         section(ui, "TIME");
-        ui.add(egui::Slider::new(&mut self.state.time_rate, 0.0..=60.0).logarithmic(true).text("Time rate (M/s)"));
+        ui.add(
+            egui::Slider::new(&mut self.state.time_rate, 0.0..=60.0)
+                .logarithmic(true)
+                .text("Time rate (M/s)"),
+        );
         ui.horizontal(|ui| {
-            if ui.button(if self.state.paused { "Play" } else { "Pause" }).clicked() { self.state.paused = !self.state.paused; }
-            if ui.button("Step +10 M").clicked() { self.state.t_sim += 10.0; }
+            if ui
+                .button(if self.state.paused { "Play" } else { "Pause" })
+                .clicked()
+            {
+                self.state.paused = !self.state.paused;
+            }
+            if ui.button("Step +10 M").clicked() {
+                self.state.t_sim += 10.0;
+            }
         });
         section(ui, "TURBULENCE");
         ui.add(egui::Slider::new(&mut self.state.turb_sigma, 0.0..=1.5).text("Turbulence sigma"));
-        ui.add(egui::Slider::new(&mut self.state.turb_corr, 0.5..=4.0).text("Correlation length (M)"));
+        ui.add(
+            egui::Slider::new(&mut self.state.turb_corr, 0.5..=4.0).text("Correlation length (M)"),
+        );
         section(ui, "FLARES");
-        ui.add(egui::Slider::new(&mut self.state.flare_rate, 0.0..=6.0).text("Flare rate (/100 M)"));
-        ui.add(egui::Slider::new(&mut self.state.flare_brightness, 0.0..=8.0).text("Flare brightness"));
+        ui.add(
+            egui::Slider::new(&mut self.state.flare_rate, 0.0..=6.0).text("Flare rate (/100 M)"),
+        );
+        ui.add(
+            egui::Slider::new(&mut self.state.flare_brightness, 0.0..=8.0).text("Flare brightness"),
+        );
         ui.add(egui::Slider::new(&mut self.state.seed, 1..=9999).text("Seed"));
-        if ui.button("Clear flares").clicked() { self.state.flare_rate = 0.0; }
+        if ui.button("Clear flares").clicked() {
+            self.state.flare_rate = 0.0;
+        }
 
         section(ui, "RENDER");
         ui.add(egui::Slider::new(&mut self.state.fps_cap, 15..=144).text("Frame rate cap"));
@@ -641,10 +715,18 @@ fn section(ui: &mut egui::Ui, text: &str) {
 
 fn setup_style(ctx: &egui::Context) {
     ctx.all_styles_mut(|style| {
-        style.text_styles.insert(egui::TextStyle::Body, egui::FontId::monospace(12.0));
-        style.text_styles.insert(egui::TextStyle::Button, egui::FontId::monospace(11.0));
-        style.text_styles.insert(egui::TextStyle::Small, egui::FontId::monospace(10.0));
-        style.text_styles.insert(egui::TextStyle::Heading, egui::FontId::monospace(14.0));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Body, egui::FontId::monospace(12.0));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Button, egui::FontId::monospace(11.0));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Small, egui::FontId::monospace(10.0));
+        style
+            .text_styles
+            .insert(egui::TextStyle::Heading, egui::FontId::monospace(14.0));
         style.spacing.item_spacing = egui::vec2(6.0, 5.0);
         let mut v = egui::Visuals::dark();
         v.override_text_color = Some(TEXT);
@@ -705,8 +787,7 @@ impl eframe::App for App {
             self.state.pitch = (self.state.pitch + delta.y * 0.005).clamp(-1.5, 1.5);
         }
         if !over_hud && scroll.abs() > 0.0 {
-            self.state.dist =
-                (self.state.dist * (scroll * 0.0012).exp()).clamp(1.3, 60.0);
+            self.state.dist = (self.state.dist * (scroll * 0.0012).exp()).clamp(1.3, 60.0);
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
             self.state.paused = !self.state.paused;
@@ -720,15 +801,15 @@ impl eframe::App for App {
 
         // --- state update ------------------------------------------------
         if self.state.observer == ObserverMode::Orbiting {
-            self.state.yaw += dt
-                * self.state.rotation
-                * 0.5
-                * (0.5 / self.state.dist.powi(3)).sqrt();
+            self.state.yaw +=
+                dt * self.state.rotation * 0.5 * (0.5 / self.state.dist.powi(3)).sqrt();
         } else if self.state.auto_orbit {
             self.state.yaw += 0.06 * dt;
         }
         self.phase += dt * self.state.rotation * 0.5;
-        if !self.state.paused { self.state.t_sim += (dt * self.state.time_rate) as f64; }
+        if !self.state.paused {
+            self.state.t_sim += (dt * self.state.time_rate) as f64;
+        }
         let rate = physics::clock_rate(self.state.observer, self.state.dist as f64) as f32;
         self.tau += (dt * rate) as f64;
         self.t += dt as f64;
@@ -751,8 +832,12 @@ impl eframe::App for App {
         let screen = ctx.content_rect();
         let ppp = ctx.pixels_per_point();
         let aspect = (screen.width() / screen.height().max(1.0)).max(0.1);
-        let base_w = (screen.width() * ppp * self.state.render_scale).round().max(1.0) as u32;
-        let base_h = (screen.height() * ppp * self.state.render_scale).round().max(1.0) as u32;
+        let base_w = (screen.width() * ppp * self.state.render_scale)
+            .round()
+            .max(1.0) as u32;
+        let base_h = (screen.height() * ppp * self.state.render_scale)
+            .round()
+            .max(1.0) as u32;
         let budget = (700000.0 * TIER_FRACTIONS[self.state.tier]) as u32;
         let mut w = base_w;
         let mut h = base_h;
@@ -771,7 +856,9 @@ impl eframe::App for App {
         if !black && !self.cpu_mode && self.state.integrator_kerr {
             if let Some(gpu) = &mut self.gpu {
                 match gpu.render_kerr(&params) {
-                    Ok(px) => { kerr_gpu_pixels = Some(px); }
+                    Ok(px) => {
+                        kerr_gpu_pixels = Some(px);
+                    }
                     Err(e) => {
                         let msg = format!("Kerr GPU render failed: {e}");
                         eprintln!("{msg}");
@@ -802,8 +889,12 @@ impl eframe::App for App {
         if let Some(pixels) = kerr_gpu_pixels {
             let (gw, gh) = (params.width as usize, params.height as usize);
             let img = egui::ColorImage::from_rgba_unmultiplied([gw, gh], &pixels);
-            if let Some(t) = &mut self.cpu_tex { t.set(img, egui::TextureOptions::LINEAR); }
-            else { self.cpu_tex = Some(ctx.load_texture("kerr-gpu-frame", img, egui::TextureOptions::LINEAR)); }
+            if let Some(t) = &mut self.cpu_tex {
+                t.set(img, egui::TextureOptions::LINEAR);
+            } else {
+                self.cpu_tex =
+                    Some(ctx.load_texture("kerr-gpu-frame", img, egui::TextureOptions::LINEAR));
+            }
             image_id = self.cpu_tex.as_ref().map(|t| t.id());
             self.last_render_size = (gw as u32, gh as u32);
         } else if drawn {
@@ -847,7 +938,8 @@ impl eframe::App for App {
             if let Some(t) = &mut self.cpu_tex {
                 t.set(img, egui::TextureOptions::LINEAR);
             } else {
-                self.cpu_tex = Some(ctx.load_texture("cpu-frame", img, egui::TextureOptions::LINEAR));
+                self.cpu_tex =
+                    Some(ctx.load_texture("cpu-frame", img, egui::TextureOptions::LINEAR));
             }
             image_id = self.cpu_tex.as_ref().map(|t| t.id());
             self.last_render_size = (cw as u32, ch as u32);
@@ -930,7 +1022,10 @@ impl eframe::App for App {
             self.refresh_telemetry();
         }
         self.save_timer += dt;
-        if self.save_timer >= 1.0 { self.save_timer = 0.0; settings::save(&self.state); }
+        if self.save_timer >= 1.0 {
+            self.save_timer = 0.0;
+            settings::save(&self.state);
+        }
         self.gov_timer += dt;
         if self.state.auto_quality && self.gov_timer >= 1.5 {
             self.gov_timer = 0.0;
@@ -943,6 +1038,7 @@ impl eframe::App for App {
         }
 
         let _ = HIGHLIGHT;
-        ctx.request_repaint();
+        let cap = self.state.fps_cap.clamp(15, 240) as f32;
+        ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / cap));
     }
 }

@@ -164,7 +164,11 @@ mod tests {
     fn test_isco_and_horizon() {
         assert!(close(isco_rs(0.0), 3.0, 1e-6), "isco(0)={}", isco_rs(0.0));
         assert!(close(horizon_rs(0.0), 1.0, 1e-6));
-        assert!(close(isco_rs(0.998), 0.62, 0.02), "isco(0.998)={}", isco_rs(0.998));
+        assert!(
+            close(isco_rs(0.998), 0.62, 0.02),
+            "isco(0.998)={}",
+            isco_rs(0.998)
+        );
         assert!(close(horizon_rs(0.998), 0.53, 0.01));
     }
 
@@ -188,8 +192,16 @@ mod tests {
 
     #[test]
     fn test_clock_rates() {
-        assert!(close(clock_rate(ObserverMode::Static, 4.0), 0.8660254, 1e-3));
-        assert!(close(clock_rate(ObserverMode::Orbiting, 4.0), 0.7905694, 1e-3));
+        assert!(close(
+            clock_rate(ObserverMode::Static, 4.0),
+            0.8660254,
+            1e-3
+        ));
+        assert!(close(
+            clock_rate(ObserverMode::Orbiting, 4.0),
+            0.7905694,
+            1e-3
+        ));
         assert!(close(clock_rate(ObserverMode::FreeFall, 4.0), 0.75, 1e-3));
     }
 

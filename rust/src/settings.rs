@@ -23,31 +23,73 @@ pub fn load(state: &mut AppState) {
     };
     for line in text.lines() {
         let mut it = line.splitn(2, '=');
-        let k = match it.next() { Some(k) => k.trim(), None => continue };
-        let v = match it.next() { Some(v) => v.trim(), None => continue };
-        macro_rules! f { ($field:ident) => { if let Ok(x) = v.parse() { state.$field = x; } }; }
+        let k = match it.next() {
+            Some(k) => k.trim(),
+            None => continue,
+        };
+        let v = match it.next() {
+            Some(v) => v.trim(),
+            None => continue,
+        };
+        macro_rules! f {
+            ($field:ident) => {
+                if let Ok(x) = v.parse() {
+                    state.$field = x;
+                }
+            };
+        }
         match k {
-            "dist" => f!(dist), "log_mass" => f!(log_mass), "fov" => f!(fov),
-            "spin" => f!(spin), "temp" => f!(temp), "thick" => f!(thick),
-            "jet" => f!(jet), "brightness" => f!(brightness), "doppler" => f!(doppler),
-            "rotation" => f!(rotation), "exposure" => f!(exposure), "bloom" => f!(bloom),
-            "render_scale" => f!(render_scale), "fps_cap" => f!(fps_cap),
-            "steps" => f!(steps), "yaw" => f!(yaw), "pitch" => f!(pitch),
-            "tier" => f!(tier), "eps_s" => f!(eps_s), "ring_boost" => f!(ring_boost),
-            "time_rate" => f!(time_rate), "t_sim" => f!(t_sim),
-            "turb_sigma" => f!(turb_sigma), "turb_corr" => f!(turb_corr),
-            "flare_rate" => f!(flare_rate), "flare_brightness" => f!(flare_brightness),
-            "lensing" => f!(lensing), "disk" => f!(disk), "stars" => f!(stars),
-            "auto_orbit" => f!(auto_orbit), "hotspot" => f!(hotspot), "aces" => f!(aces),
-            "ring_quality" => f!(ring_quality), "paused" => f!(paused),
-            "auto_quality" => f!(auto_quality), "auto_zoom" => f!(auto_zoom),
+            "dist" => f!(dist),
+            "log_mass" => f!(log_mass),
+            "fov" => f!(fov),
+            "spin" => f!(spin),
+            "temp" => f!(temp),
+            "thick" => f!(thick),
+            "jet" => f!(jet),
+            "brightness" => f!(brightness),
+            "doppler" => f!(doppler),
+            "rotation" => f!(rotation),
+            "exposure" => f!(exposure),
+            "bloom" => f!(bloom),
+            "render_scale" => f!(render_scale),
+            "fps_cap" => f!(fps_cap),
+            "steps" => f!(steps),
+            "yaw" => f!(yaw),
+            "pitch" => f!(pitch),
+            "tier" => f!(tier),
+            "eps_s" => f!(eps_s),
+            "ring_boost" => f!(ring_boost),
+            "time_rate" => f!(time_rate),
+            "t_sim" => f!(t_sim),
+            "turb_sigma" => f!(turb_sigma),
+            "turb_corr" => f!(turb_corr),
+            "flare_rate" => f!(flare_rate),
+            "flare_brightness" => f!(flare_brightness),
+            "lensing" => f!(lensing),
+            "disk" => f!(disk),
+            "stars" => f!(stars),
+            "auto_orbit" => f!(auto_orbit),
+            "hotspot" => f!(hotspot),
+            "aces" => f!(aces),
+            "ring_quality" => f!(ring_quality),
+            "paused" => f!(paused),
+            "auto_quality" => f!(auto_quality),
+            "auto_zoom" => f!(auto_zoom),
             "integrator_kerr" => f!(integrator_kerr),
             "cpu_kerr" => f!(cpu_kerr),
-            "rk_order" => f!(rk_order), "ssaa" => f!(ssaa), "view" => f!(view),
+            "rk_order" => f!(rk_order),
+            "ssaa" => f!(ssaa),
+            "view" => f!(view),
             "seed" => f!(seed),
-            "observer" => if let Ok(x) = v.parse::<u8>() {
-                state.observer = match x { 1 => ObserverMode::Orbiting, 2 => ObserverMode::FreeFall, _ => ObserverMode::Static };
-            },
+            "observer" => {
+                if let Ok(x) = v.parse::<u8>() {
+                    state.observer = match x {
+                        1 => ObserverMode::Orbiting,
+                        2 => ObserverMode::FreeFall,
+                        _ => ObserverMode::Static,
+                    };
+                }
+            }
             _ => {}
         }
     }
@@ -55,7 +97,9 @@ pub fn load(state: &mut AppState) {
 
 pub fn save(s: &AppState) {
     let observer = match s.observer {
-        ObserverMode::Static => 0, ObserverMode::Orbiting => 1, ObserverMode::FreeFall => 2,
+        ObserverMode::Static => 0,
+        ObserverMode::Orbiting => 1,
+        ObserverMode::FreeFall => 2,
     };
     let text = format!(
         "dist={}\nlog_mass={}\nfov={}\nspin={}\ntemp={}\nthick={}\njet={}\nbrightness={}\n\
