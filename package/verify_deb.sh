@@ -31,6 +31,6 @@ echo "== staged implementations: --print-physics"
 echo "== staged headless screenshot (Rust, CPU path)"
 "$DEST/rust/run.sh" --screenshot "$PKG_DIR/package-smoke.png" \
   --a 0 --pitch 1.5 --dist 14 --no-disk --no-stars --test-sky \
-  --width 1280 --height 720 --steps 420 --quality 3 --cpu | tail -1
+  --width 1280 --height 720 --steps 420 --quality 3 --cpu --integrator legacy | tail -1
 python3 "$ROOT/shared/verify_images.py" shadow "$PKG_DIR/package-smoke.png"
 echo "VERIFY OK"
