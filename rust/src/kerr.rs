@@ -314,7 +314,12 @@ pub struct Trace {
     pub steps: usize,
 }
 
-pub fn trace(a: f64, mut s: State, eps: f64, max_steps: usize, rk: usize) -> Trace {
+pub fn trace(a: f64, s: State, eps: f64, max_steps: usize, rk: usize) -> Trace {
+    trace_ex(a, s, eps, max_steps, rk, 5000.0)
+}
+
+/// Same as `trace` with a configurable escape radius (the scene renderer uses 120 M, like the shader).
+pub fn trace_ex(a: f64, mut s: State, eps: f64, max_steps: usize, rk: usize, escape_r: f64) -> Trace {
     let lz0 = angular_momentum(s);
     let mut hits = Vec::new();
     let mut max_h = hamiltonian(a, s).abs();
@@ -326,10 +331,10 @@ pub fn trace(a: f64, mut s: State, eps: f64, max_steps: usize, rk: usize) -> Tra
     for _ in 0..max_steps {
         let r = r_of(a, Vec3(s[0], s[1], s[2]));
         if r < rp + CAPTURE_MARGIN { captured = true; break; }
-        if r > 5000.0 {
+        if r > escape_r {
             let d = rhs(a, s);
             // backward travel direction is -rhs: escaping iff position . (-rhs) > 0
-            if Vec3(s[0], s[1], s[2]).dot(Vec3(d[0], d[1], d[2])) < 0.0 || r > 20000.0 {
+            if Vec3(s[0], s[1], s[2]).dot(Vec3(d[0], d[1], d[2])) < 0.0 || r > 4.0 * escape_r {
                 escapes = true; break;
             }
         }

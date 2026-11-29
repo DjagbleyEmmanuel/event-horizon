@@ -4,6 +4,8 @@ mod cpu;
 mod gpu;
 mod kerr;
 mod kerr_cpu;
+mod scene;
+mod timetests;
 mod params;
 mod physics;
 
@@ -84,6 +86,10 @@ struct Cli {
     #[arg(long, default_value_t = 3.0)] flare_brightness: f32,
     #[arg(long, default_value_t = 1)] seed: u64,
     #[arg(long)] test_flat_disk: bool,
+    #[arg(long)] gen: Option<String>,
+    #[arg(long)] time_checks: bool,
+    #[arg(long)] dump_echo: bool,
+    #[arg(long)] dump_period: bool,
     #[arg(long, default_value_t = 14.0)] dist_rs: f32,
     #[arg(long, default_value_t = 6.63)]
     log_mass: f32,
@@ -314,6 +320,24 @@ fn run_screenshot(cli: &Cli) -> Result<()> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+
+    if let Some(name) = &cli.gen {
+        let sc = match name.as_str() {
+            "a06" => { let mut sc = scene::Scene::default_scene(); let all = scene::flare_schedule(1, sc.a, 6.0, 3.0, 60.0); sc.t_sim = 25.0; sc.flares = scene::active_flares(&all, sc.t_sim); sc.spot = Some([6.0,1.0,0.5,2.0]); sc },
+            "a0998" => { let mut sc = scene::Scene::default_scene(); sc.a=0.998; sc.dist_m=2.6; sc.theta_deg=80.0; sc.focal=0.9; sc.steps=3000; sc.eps=0.02; sc.w=96; sc.h=54; sc.t_sim=10.0; sc },
+            "faceon" => { let mut sc = scene::Scene::default_scene(); sc.a=0.0; sc.theta_deg=0.0; sc.sigma=0.0; sc.view=3; sc.focal=2.0; sc.steps=3500; sc.eps=0.02; sc.w=160; sc.h=160; sc.dist_m=40.0; sc },
+            "ergo_out" => { let mut sc = scene::Scene::default_scene(); sc.a=0.998; sc.dist_m=1.9; sc.theta_deg=80.0; sc.focal=1.0; sc.steps=3000; sc.eps=0.02; sc.w=96; sc.h=54; sc.t_sim=5.0; sc.look_out=true; sc.sky_mode=1; sc },
+            _ => { eprintln!("unknown scene preset {name}"); std::process::exit(2); }
+        };
+        let img = scene::render(&sc);
+        let stem = format!("scene-{}", name);
+        scene::write_ref(&img, &format!("{stem}.ref.f32"));
+        println!("rendered {}x{} -> {stem}.ref.f32", sc.w, sc.h);
+        return Ok(());
+    }
+    if cli.time_checks { std::process::exit(timetests::run_time_checks()); }
+    if cli.dump_echo { timetests::dump_echo_curve(); return Ok(()); }
+    if cli.dump_period { timetests::dump_period_curve(); return Ok(()); }
 
     if cli.kerr_checks {
         std::process::exit(if checks::run_all() == 0 { 0 } else { 1 });

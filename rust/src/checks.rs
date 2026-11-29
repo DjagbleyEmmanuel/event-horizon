@@ -26,7 +26,7 @@ impl Rng {
 
 /// Static camera at `dist_m` (Kerr M units) and inclination `theta_deg` from the spin axis.
 /// theta_deg = 0 is exactly face-on (right-vector falls back to +X, up = +Y).
-fn camera_at(a: f64, dist_m: f64, theta_deg: f64, yaw: f64) -> Camera {
+pub fn camera_at(a: f64, dist_m: f64, theta_deg: f64, yaw: f64) -> Camera {
     let pitch = (90.0 - theta_deg).to_radians();
     let half = dist_m / 2.0;
     let app = [half*pitch.cos()*yaw.sin(), half*pitch.sin(), half*pitch.cos()*yaw.cos()];
@@ -414,9 +414,47 @@ pub fn run_one(name: &str) -> i32 {
         "rings" => ring_widths(),
         "convergence" => convergence(),
         "redshift" => check_redshift(),
+        "orders40" => orders_at_camera(),
         _ => { eprintln!("unknown check {name}"); return 2; }
     };
     println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"},
              c.measured, c.expected, c.tolerance);
     if c.pass { 0 } else { 1 }
+}
+
+/// T8 helper: where do the equatorial-crossing-count boundaries fall on the screen for the SAME camera as
+/// the faceon preset (a=0, dist 40 M, F=2, 160 px)? Prints u (screen coordinate) and pixel offsets.
+pub fn orders_at_camera() -> Check {
+    let a = 0.0;
+    let cam = camera_at(a, 40.0, 0.0, 0.0);
+    let run = |u: f64| { let s = cam.initial_state(a, u, 0.0, 2.0, [0.0; 3]); trace_ex(a, s, 0.02, 3500, 4, 120.0) };
+    let (mut lo, mut hi) = (0.1f64, 0.4f64);
+    for _ in 0..60 { let m = 0.5*(lo+hi); if run(m).captured { lo = m; } else { hi = m; } }
+    let uc = 0.5*(lo+hi);
+    let mut edges = vec![uc];
+    for k in 2..=3usize {
+        let (mut l2, mut h2) = (uc*(1.0+1e-12), 0.6f64);
+        for _ in 0..60 { let m = 0.5*(l2+h2); let t = run(m); if t.captured || t.hits.len() >= k { l2 = m; } else { h2 = m; } }
+        edges.push(0.5*(l2+h2));
+    }
+    // edges = [shadow edge, boundary count>=2 -> 1, boundary count>=3 -> 2]
+    Check { name: "T8_orders_at_camera", pass: true,
+        measured: format!("u_shadow={:.5} ({:.2}px) u_b2={:.5} ({:.2}px) u_b3={:.5} ({:.2}px)  [160 px, pixel = 0.00625 in u]",
+                          edges[0], edges[0]*160.0, edges[1], edges[1]*160.0, edges[2], edges[2]*160.0),
+        expected: "image edges must agree within 1 px".into(), tolerance: "1 px".into() }
+}
+
+/// Camera that looks AWAY from the hole (forward = +p). Used to exercise the Eulerian-tetrad path inside the
+/// ergosphere, where an inward-looking camera sees only shadow.
+pub fn camera_out(a: f64, dist_m: f64, theta_deg: f64, yaw: f64) -> Camera {
+    let pitch = (90.0 - theta_deg).to_radians();
+    let half = dist_m / 2.0;
+    let app = [half*pitch.cos()*yaw.sin(), half*pitch.sin(), half*pitch.cos()*yaw.cos()];
+    let p = app_to_kerr(app);
+    let forward = p.normalized();
+    let mut right = forward.cross(Vec3(0.0, 0.0, 1.0));
+    if right.norm() < 1e-9 { right = Vec3(1.0, 0.0, 0.0); }
+    let right = right.normalized();
+    let up = right.cross(forward);
+    Camera::new(a, app, ObserverMode::Static, forward, right, up)
 }

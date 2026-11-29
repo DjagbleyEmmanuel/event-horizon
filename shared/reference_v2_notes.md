@@ -86,3 +86,16 @@ envelope normalised to peak 1. Emission epoch `t_e = T_sim + t_ray_hit` (`t_ray_
    and `delta_4/delta_5`; `delta_2/delta_3` is pre-asymptotic (30.5) and reported as info.
 9. T9 is an analytic finite-distance Schwarzschild check on the critical screen coordinate
    `u = tan(theta_c)`, not a legacy-renderer pixel radius.
+
+## Additional corrections from the Claude reference (integrated 2026-11-29)
+
+1. Backward tracing uses the **outgoing** KS chart (`CH = -1`) — see the chart section above.
+2. T2 uses `eps_s = 0.005` and full-length traces; at `0.02`, `|H|` can reach `4e-7`.
+3. T7 applies the e^pi criterion to `delta_3/delta_4` and `delta_4/delta_5`;
+   `delta_2/delta_3` is reported as pre-asymptotic information.
+4. The persistent hot spot is **rigid**: it orbits at `Omega(r0)` at every radius. A spot
+   following `Omega(r)` is sheared into a ring within one orbit and has no period (T11c).
+5. Noise uses an integer hash (PCG3). A float hash gives different random fields on f32/f64.
+6. Scene escape radius is `120 M`, capture margin `r_plus + 0.01`.
+7. Output encoding: order count + 100 when captured; luminance split into
+   total / order 0 / order 1 / order >= 2.
