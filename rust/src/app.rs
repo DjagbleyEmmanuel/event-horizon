@@ -5,6 +5,7 @@ use eframe::wgpu;
 
 use crate::cpu;
 use crate::gpu::GpuRenderer;
+use crate::settings;
 use crate::kerr_cpu;
 use crate::params::{RenderParams, TIER_FRACTIONS};
 use crate::physics::{self, ObserverMode};
@@ -58,6 +59,10 @@ pub struct AppState {
     pub flare_rate: f32,
     pub flare_brightness: f32,
     pub seed: u64,
+    pub fps_cap: u32,
+    pub auto_quality: bool,
+    pub auto_zoom: bool,
+    pub cpu_kerr: bool,
 }
 
 impl Default for AppState {
@@ -103,12 +108,19 @@ impl Default for AppState {
             flare_rate: 1.5,
             flare_brightness: 3.0,
             seed: 1,
+            fps_cap: 60,
+            auto_quality: false,
+            auto_zoom: true,
+            cpu_kerr: false,
         }
     }
 }
 
 impl AppState {
     pub fn params(&self, w: u32, h: u32, phase: f32) -> RenderParams {
+        let effective_fov = if self.auto_zoom {
+            ((self.fov as f64 * 14.0 / self.dist.max(1.0) as f64) as f32).clamp(8.0, self.fov)
+        } else { self.fov };
         RenderParams {
             width: w,
             height: h,
@@ -116,7 +128,7 @@ impl AppState {
             pitch: self.pitch,
             dist: self.dist,
             spin: self.spin,
-            fov_deg: self.fov,
+            fov_deg: effective_fov,
             log_mass: self.log_mass,
             temp: self.temp,
             thick: self.thick,
@@ -186,6 +198,7 @@ pub struct App {
     show_hud: bool,
     frame_count: u64,
     smoke_deadline: Option<Instant>,
+    save_timer: f32,
     force_cpu: bool,
 }
 
@@ -247,8 +260,10 @@ impl App {
             show_hud: true,
             frame_count: 0,
             smoke_deadline: smoke_seconds.map(|s| Instant::now() + std::time::Duration::from_secs_f32(s)),
+            save_timer: 0.0,
             force_cpu,
         };
+        settings::load(&mut app.state);
         app.refresh_telemetry();
         app
     }
@@ -382,6 +397,7 @@ impl App {
         self.phase = 0.0;
         self.plunging = false;
         self.tel_timer = 1.0;
+        settings::save(&self.state);
     }
 
     fn try_gpu_retry(&mut self, frame: &eframe::Frame) {
@@ -565,6 +581,11 @@ impl App {
         if ui.button("Clear flares").clicked() { self.state.flare_rate = 0.0; }
 
         section(ui, "RENDER");
+        ui.add(egui::Slider::new(&mut self.state.fps_cap, 15..=144).text("Frame rate cap"));
+        ui.checkbox(&mut self.state.auto_quality, "Auto quality governor");
+        ui.checkbox(&mut self.state.auto_zoom, "Auto zoom (keep hole visible)");
+        ui.checkbox(&mut self.state.cpu_kerr, "Kerr on CPU (slow)");
+        ui.add(egui::Slider::new(&mut self.state.tier, 0..=3).text("Quality tier"));
         ui.add(egui::Slider::new(&mut self.state.exposure, 0.3..=3.0).text("Exposure"));
         ui.add(egui::Slider::new(&mut self.state.bloom, 0.0..=1.2).text("Bloom"));
         ui.add(egui::Slider::new(&mut self.state.render_scale, 0.3..=1.0).text("Render scale"));
@@ -646,8 +667,9 @@ impl eframe::App for App {
             if Instant::now() >= deadline {
                 let (rw, rh) = self.last_render_size;
                 println!(
-                    "SMOKE frames={} fps={:.1} phase={:.4} tau={:.4} t={:.4} render={}x{} cpu={}",
-                    self.frame_count, self.fps, self.phase, self.tau, self.t, rw, rh, self.cpu_mode
+                    "SMOKE frames={} fps={:.1} phase={:.4} tau={:.4} t={:.4} render={}x{} cpu={} dist={:.1} fov={:.1} tier={} cap={}",
+                    self.frame_count, self.fps, self.phase, self.tau, self.t, rw, rh, self.cpu_mode,
+                    self.state.dist, self.state.fov, self.state.tier, self.state.fps_cap
                 );
                 self.smoke_deadline = None;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -806,13 +828,18 @@ impl eframe::App for App {
             self.last_render_size = (gw, gh);
         } else if !black {
             // CPU path
-            let (cw, ch) = if self.state.integrator_kerr {
-                kerr_cpu::kerr_cpu_dims(self.state.render_scale, aspect)
+            let mut kp = params.clone();
+            kp.ring_quality = false;
+            kp.rk_order = 2;
+            kp.steps = kp.steps.min(150);
+            let use_kerr = self.state.integrator_kerr && self.state.cpu_kerr;
+            let (cw, ch) = if use_kerr {
+                cpu::cpu_dims((self.state.render_scale * 0.7).min(0.56), aspect)
             } else {
                 cpu::cpu_dims(self.state.render_scale, aspect)
             };
-            let pixels = if self.state.integrator_kerr {
-                kerr_cpu::render_kerr(&params, cw, ch)
+            let pixels = if use_kerr {
+                kerr_cpu::render_kerr(&kp, cw, ch)
             } else {
                 cpu::render_cpu(&params, cw, ch)
             };
@@ -902,12 +929,15 @@ impl eframe::App for App {
             self.tel_timer = 0.0;
             self.refresh_telemetry();
         }
+        self.save_timer += dt;
+        if self.save_timer >= 1.0 { self.save_timer = 0.0; settings::save(&self.state); }
         self.gov_timer += dt;
-        if self.gov_timer >= 1.5 {
+        if self.state.auto_quality && self.gov_timer >= 1.5 {
             self.gov_timer = 0.0;
-            if self.fps > 45.0 && self.state.tier < 3 {
+            let cap = self.state.fps_cap as f32;
+            if self.fps > cap * 0.75 && self.state.tier < 3 {
                 self.state.tier += 1;
-            } else if self.fps < 20.0 && self.state.tier > 0 {
+            } else if self.fps < cap * 0.33 && self.state.tier > 0 {
                 self.state.tier -= 1;
             }
         }

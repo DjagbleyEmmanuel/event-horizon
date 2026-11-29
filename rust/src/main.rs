@@ -5,6 +5,7 @@ mod gpu;
 mod kerr;
 mod kerr_cpu;
 mod scene;
+mod settings;
 mod timetests;
 mod params;
 mod physics;
@@ -142,6 +143,9 @@ fn state_from_cli(cli: &Cli) -> AppState {
     st.render_scale = cli.render_scale;
     st.test_sky = cli.test_sky;
     st.auto_orbit = false;
+    // Keep the hole in frame when zooming far out (headless screenshots too).
+    st.fov = ((st.fov as f64 * 14.0 / st.dist.max(1.0) as f64) as f32).clamp(8.0, st.fov);
+    st.auto_zoom = false; // already applied
     st.integrator_kerr = cli.integrator != "legacy";
     st.rk_order = cli.rk.clamp(2,4);
     st.eps_s = cli.eps;

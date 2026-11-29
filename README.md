@@ -80,6 +80,20 @@ It installs a desktop-menu entry named **Event Horizon** (with a procedural icon
 the archive integrity, control metadata, all four staged `--print-physics` runs and a staged
 CPU screenshot (shadow radius 228.26 px) were verified instead.
 
+## Settings and performance (v2 fixes)
+
+Settings are persisted automatically to `$HOME/.event-horizon-v2/settings.txt` and restored on
+startup (override with `EVENT_HORIZON_SETTINGS`). This file is deliberately outside ROOT so
+settings survive reboots and installed-deb runs — the original ROOT-only rule is relaxed for
+this one user-preferences file.
+
+New RENDER controls: **Frame rate cap**, **Auto quality governor**, **Quality tier**, and
+**Auto zoom (keep hole visible)**. CPU mode now uses the smooth legacy renderer by default;
+enable **Kerr on CPU (slow)** only if you want the accurate integrator on CPU. Auto zoom
+compensates the field of view when zooming past ~14 Rs so the hole never disappears.
+
+See `REPORT-v2.md` for measured before/after numbers.
+
 ## Controls
 
 | Input | Action |

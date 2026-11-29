@@ -132,3 +132,14 @@ with headless screenshots and a `rust-v2-kerr-gpu.png` sample. It reaches ~30 fp
 on this machine. The Kerr shader still lacks thick disk, jet, observer aberration, bloom and
 the tone-map toggle; those remain available only on the legacy path. There is still no
 light-curve HUD plot or async readback, and no v2 C++ app, Python app or C# code.
+
+## User-reported regressions fixed (2026-11-29)
+
+- CPU mode previously used the 900-step Kerr path and 427x240 resolution, pinning the CPU and
+  producing glitched images. CPU now defaults to the legacy renderer at 213x120 and ~25 fps;
+  Kerr-on-CPU is opt-in.
+- Settings now persist to `$HOME/.event-horizon-v2/settings.txt` (measured: `dist=60.0` was
+  restored on the next launch).
+- Added Frame rate cap (15-144) and Quality tier sliders; the quality governor can be disabled.
+  Auto zoom compensates FOV beyond 14 Rs; at `--dist 60` the traced shadow radius is 252 px
+  instead of vanishing. Step budgets now scale with distance (max 1500 GPU / 500 CPU).

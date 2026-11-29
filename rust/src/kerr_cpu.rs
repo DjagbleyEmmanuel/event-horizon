@@ -151,7 +151,7 @@ pub fn render_kerr(p: &RenderParams, w: usize, h: usize) -> Vec<u8> {
     let betaa = [beta[0] as f64, beta[1] as f64, beta[2] as f64];
     let f = 1.0 / (p.fov_deg.to_radians() * 0.5).tan() as f64;
     let eps = if p.ring_quality { 0.03 } else { p.eps_s as f64 };
-    let steps = if p.ring_quality { 900usize } else { p.effective_steps().min(300) as usize };
+    let steps = if p.ring_quality { 900usize } else { (p.effective_steps() as usize).max((p.dist as usize) * 8).min(500) };
     let flares = make_flares(p);
     let risco = isco_m(a);
     let rout = 26.0f64;
