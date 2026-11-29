@@ -1,5 +1,5 @@
 #pragma once
-#include <GL/osmesa.h>
+#include "osmesa_shim.h"
 #include <GL/gl.h>
 #include <cstdio>
 #include <cstdlib>

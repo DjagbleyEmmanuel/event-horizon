@@ -90,6 +90,8 @@ struct Cli {
     #[arg(long)] time_checks: bool,
     #[arg(long)] dump_echo: bool,
     #[arg(long)] dump_period: bool,
+    #[arg(long)] check_legacy: Option<f64>,
+    #[arg(long)] check_orders: bool,
     #[arg(long, default_value_t = 14.0)] dist_rs: f32,
     #[arg(long, default_value_t = 6.63)]
     log_mass: f32,
@@ -334,6 +336,16 @@ fn main() -> Result<()> {
         scene::write_ref(&img, &format!("{stem}.ref.f32"));
         println!("rendered {}x{} -> {stem}.ref.f32", sc.w, sc.h);
         return Ok(());
+    }
+    if let Some(u) = cli.check_legacy {
+        let c = checks::check_legacy_consistency(u);
+        println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance);
+        std::process::exit(if c.pass {0} else {1});
+    }
+    if cli.check_orders {
+        let c = checks::orders_at_camera();
+        println!("CHECK {} {} {} {} {}", c.name, if c.pass {"PASS"} else {"FAIL"}, c.measured, c.expected, c.tolerance);
+        std::process::exit(if c.pass {0} else {1});
     }
     if cli.time_checks { std::process::exit(timetests::run_time_checks()); }
     if cli.dump_echo { timetests::dump_echo_curve(); return Ok(()); }

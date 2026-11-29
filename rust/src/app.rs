@@ -352,6 +352,22 @@ impl App {
             color: TEXT,
         });
         rows.push(TelRow {
+            label: "T_sim".into(),
+            value: format!("{:.1} M / {}", self.state.t_sim,
+                physics::fmt_time(self.state.t_sim * 4.925e-6 * 10.0f64.powf(s.log_mass as f64))),
+            color: TEXT,
+        });
+        rows.push(TelRow {
+            label: "Active flares".into(),
+            value: format!("{}", (self.state.flare_rate * self.state.t_sim as f32 / 100.0).floor() as i32),
+            color: TEXT,
+        });
+        rows.push(TelRow {
+            label: "Integrator".into(),
+            value: if self.state.integrator_kerr { format!("Kerr RK{}", self.state.rk_order) } else { "Legacy".into() },
+            color: TEXT,
+        });
+        rows.push(TelRow {
             label: "GPU".into(),
             value: if self.cpu_mode { "CPU safe mode".into() } else { self.adapter_name.clone() },
             color: if self.cpu_mode { ACCENT } else { DIM },
@@ -446,6 +462,15 @@ impl App {
 
         ui.spacing_mut().slider_width = 132.0;
 
+        section(ui, "INTEGRATOR");
+        egui::ComboBox::from_id_salt("integrator")
+            .selected_text(if self.state.integrator_kerr { "Kerr (accurate)" } else { "Legacy (approximate)" })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.state.integrator_kerr, true, "Kerr (accurate)");
+                ui.selectable_value(&mut self.state.integrator_kerr, false, "Legacy (approximate)");
+            });
+        ui.add(egui::Slider::new(&mut self.state.eps_s, 0.005..=0.15).text("Adaptive eps"));
+
         section(ui, "OBSERVER");
         ui.add(
             egui::Slider::new(&mut self.state.dist, 1.3..=60.0)
@@ -504,14 +529,40 @@ impl App {
                 .selected_text(match self.state.view {
                     0 => "Realistic",
                     1 => "Redshift map",
-                    _ => "Temperature map",
+                    _ => "Image order",
                 })
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.state.view, 0, "Realistic");
                     ui.selectable_value(&mut self.state.view, 1, "Redshift map");
                     ui.selectable_value(&mut self.state.view, 2, "Temperature map");
+                    ui.selectable_value(&mut self.state.view, 3, "Image order");
                 });
         });
+
+        section(ui, "IMAGE");
+        ui.checkbox(&mut self.state.ring_quality, "Ring quality (900 steps)");
+        ui.add(egui::Slider::new(&mut self.state.ring_boost, 1.0..=20.0).text("Ring boost (visual only)"));
+        egui::ComboBox::from_id_salt("ssaa")
+            .selected_text(match self.state.ssaa { 0 => "Off", 1 => "2x2", _ => "Progressive" })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.state.ssaa, 0, "Off");
+                ui.selectable_value(&mut self.state.ssaa, 1, "2x2");
+                ui.selectable_value(&mut self.state.ssaa, 2, "Progressive");
+            });
+        section(ui, "TIME");
+        ui.add(egui::Slider::new(&mut self.state.time_rate, 0.0..=60.0).logarithmic(true).text("Time rate (M/s)"));
+        ui.horizontal(|ui| {
+            if ui.button(if self.state.paused { "Play" } else { "Pause" }).clicked() { self.state.paused = !self.state.paused; }
+            if ui.button("Step +10 M").clicked() { self.state.t_sim += 10.0; }
+        });
+        section(ui, "TURBULENCE");
+        ui.add(egui::Slider::new(&mut self.state.turb_sigma, 0.0..=1.5).text("Turbulence sigma"));
+        ui.add(egui::Slider::new(&mut self.state.turb_corr, 0.5..=4.0).text("Correlation length (M)"));
+        section(ui, "FLARES");
+        ui.add(egui::Slider::new(&mut self.state.flare_rate, 0.0..=6.0).text("Flare rate (/100 M)"));
+        ui.add(egui::Slider::new(&mut self.state.flare_brightness, 0.0..=8.0).text("Flare brightness"));
+        ui.add(egui::Slider::new(&mut self.state.seed, 1..=9999).text("Seed"));
+        if ui.button("Clear flares").clicked() { self.state.flare_rate = 0.0; }
 
         section(ui, "RENDER");
         ui.add(egui::Slider::new(&mut self.state.exposure, 0.3..=3.0).text("Exposure"));
@@ -636,6 +687,9 @@ impl eframe::App for App {
                 (self.state.dist * (scroll * 0.0012).exp()).clamp(1.3, 60.0);
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+            self.state.paused = !self.state.paused;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::O)) {
             self.state.auto_orbit = !self.state.auto_orbit;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::H)) {
@@ -813,7 +867,7 @@ impl eframe::App for App {
                 .show(&ctx, |ui| {
                     ui.label(
                         egui::RichText::new(
-                            "drag: orbit · wheel/pinch: distance · space: pause orbit · H: hide HUD",
+                            "drag: orbit · wheel/pinch: distance · space: pause time · O: toggle orbit · H: hide HUD",
                         )
                         .color(DIM)
                         .size(10.0),

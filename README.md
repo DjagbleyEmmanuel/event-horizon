@@ -58,7 +58,8 @@ turbulence/flares/light curve and the C++/Python/C# v2 ports are not implemented
 The Rust CPU Kerr renderer is available with `--integrator kerr --cpu` and exposes
 `--time`, `--seed`, `--turb`, `--corr`, `--flares`, `--flare-brightness`, `--view 3`,
 `--test-flat-disk`, `--ring-quality`, `--eps`, `--rk` and `--ring-boost`.
-See `REPORT-v2.md` for the measured numbers, the numerical corrections made to the hand-derived
+A separate `kerr-v2/` tree contains the f64 reference, scene/time checks, GLSL/WGSL Kerr
+shaders and GPU comparison harnesses. See `REPORT-v2.md` for the measured numbers, the numerical corrections made to the hand-derived
 equations, and the honest list of unfinished items.
 
 ## Debian package

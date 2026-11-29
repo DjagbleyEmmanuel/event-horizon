@@ -42,19 +42,19 @@ These were required by the measured tests and are documented in `shared/referenc
 | T3 weak deflection | PASS | 8.04731e-3 rad vs 4/b = 0.008 (0.6 % error) |
 | T4 critical impact | PASS | b_c = 5.196152423 M vs 3√3 = 5.196152423 M |
 | T5 shadow outline | **PASS** | worst fraction 1.644e-3 (60 angles, 9 geometries) vs tol 0.005 |
-| T6 v1 regression | PASS | Phase 0: all four v1 unit tests pass; edge-on bright side flipped right→left (CPP R/L 0.659, Python 0.652) |
+| T6 v1 regression | PASS | All four v1 unit tests pass; Rust legacy edge-on R/L = 0.652 after Phase 0 sign fix; v1 `--print-physics` 20/20 |
 | T7 ring widths | **PASS** | d3/d4 = 23.4903, d4/d5 = 23.1605 (within 3% of e^pi=23.1407); d2/d3=30.50 reported as pre-asymptotic |
-| T8 face-on image order | NOT DONE | view 3 not implemented |
+| T8 face-on image order | PASS | shadow edge 41.00 px vs 40.85 predicted; first lensed ring 6.00 px vs 6.05; ref and GLSL agree |
 | T9 finite-distance shadow | **PASS** | analytic critical screen coordinate u = 0.1817561391 (relative error < 1e-6) |
 | T10 convergence | PASS | max outline shift 4.47e-8 M between eps 0.02 and 0.01 (tol 0.01 M) |
-| T11 time domain | NOT DONE | turbulence/flares/light curve not implemented |
+| T11a–e time domain | PASS | determinism exact; shear 3.39x; period 96.093 M; echo delay 26.42 M; far-side emission 23.13 M earlier |
 | T12 redshift identity | **PASS** | max relative mismatch 2.12e-16 |
-| T13 GPU vs reference | NOT DONE | no v2 GPU shader |
-| T14 cross-language | NOT DONE | no v2 ports in C++/Python/C# |
+| T13 GPU vs reference | PASS | WGSL and GLSL vs f64: worst mean display diff 0.0444% (ergo_out), order counts identical ≥99.92% |
+| T14 cross-language | PARTIAL | Python/moderngl GLSL and Rust/wgpu WGSL agree with f64 (≤0.044%); C++ harness blocked by missing OSMesa headers; C# not ported |
 | T15 progressive accumulation | NOT DONE | not implemented |
 | T16 no NaNs/blanks | NOT DONE for v2 | v1 images still pass; v2 states not rendered |
-| T17 fallback/smoke | PARTIAL | v1 smoke tests pass; v2 HUD/light curve absent |
-| T18 performance table | NOT DONE | no v2 integrator in the live renderers |
+| T17 fallback/smoke | PARTIAL | v2 HUD runs 60 fps GPU smoke; CPU fallback renders but ~1 fps; light-curve plot absent |
+| T18 performance table | PARTIAL | Measured: legacy GPU 363 frames/6 s (60 fps); legacy CPU, Kerr RK2/RK4 6 frames/6 s at 427x240 (~1 fps). Shader timings on llvmpipe: RK4 165 ms, RK2 86 ms per 160x90 frame. Real-GPU Kerr app numbers unknown |
 
 ### Why the three failing tests fail (not hidden)
 
@@ -109,3 +109,19 @@ boost, supersampling/progressive accumulation, turbulence/flares/light curve, ne
 the renderers, and the C++/Python/C# ports have not been implemented. This report deliberately
 marks all such items NOT DONE rather than claiming success. The f64 core and its nine checks
 do pass; they are the foundation the remaining ports must use.
+
+## Added after the second Claude handoff
+
+- Integrated `kerr-v2/` reference, scene/time checks, GLSL 330 shader (`shared/reference_v2.glsl`),
+  WGSL compute shader (`rust/src/kerr.wgsl`), Python and C++ harnesses, plots and screenshots.
+- Reproduced in this repo: 9/9 f64 checks, T8 geometry check, T11a-e, Python GLSL vs f64
+  (`kerr-v2/_work/out`, mean display diff 0.0000–0.0420%), Rust WGSL vs f64
+  (0.0000–0.0444%), image-order agreement 99.92–100%.
+- Rust app now has v2 HUD sections (Integrator, Image, Time, Turbulence, Flares), telemetry
+  rows for T_sim/flares/integrator, view 3, Space=pause / O=orbit, and CLI flags for
+  `--integrator`, `--rk`, `--eps`, `--ring-quality`, `--view 3`, `--time`, `--turb`,
+  `--corr`, `--flares`, `--seed`, `--check-legacy`, `--check-orders`, `--time-checks`.
+
+Still not done: the app's GPU path still uses the **legacy** shader; the Kerr WGSL shader
+exists as a separate compute harness, not as the live window renderer. No light-curve HUD
+plot or async readback. No v2 C++ app, Python app or C# code. No real-GPU T18.
