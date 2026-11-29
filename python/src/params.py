@@ -39,6 +39,20 @@ class RenderParams:
     test_sky: bool = False
     phase: float = 0.0
     tier: int = 0
+    integrator_kerr: bool = True
+    rk_order: int = 4
+    eps_s: float = 0.06
+    ring_quality: bool = False
+    ring_boost: float = 1.0
+    ssaa: int = 2
+    t_sim: float = 0.0
+    time_rate: float = 8.0
+    paused: bool = False
+    turb_sigma: float = 0.7
+    turb_corr: float = 1.5
+    flare_rate: float = 1.5
+    flare_brightness: float = 3.0
+    seed: int = 1
 
     @property
     def camera_pos(self):
@@ -92,6 +106,20 @@ class AppState:
     yaw: float = 0.6
     pitch: float = 0.16
     tier: int = 0
+    integrator_kerr: bool = True
+    rk_order: int = 4
+    eps_s: float = 0.06
+    ring_quality: bool = False
+    ring_boost: float = 1.0
+    ssaa: int = 2
+    t_sim: float = 0.0
+    time_rate: float = 8.0
+    paused: bool = False
+    turb_sigma: float = 0.7
+    turb_corr: float = 1.5
+    flare_rate: float = 1.5
+    flare_brightness: float = 3.0
+    seed: int = 1
 
     def params(self, w: int, h: int, phase: float) -> RenderParams:
         d = dataclasses.asdict(self)

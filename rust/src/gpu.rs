@@ -690,6 +690,7 @@ impl GpuRenderer {
         let right = right.normalized();
         let up = right.cross(forward);
         let cam = kerr::Camera::new(a, app_pos, p.observer, forward, right, up);
+        eprintln!("DBGCAM pos={:?} u={:?} ef={:?} er={:?} eu={:?}", [cam.pos.0,cam.pos.1,cam.pos.2], cam.u, cam.ef, cam.er, cam.eu);
         let eps = if p.ring_quality { 0.03 } else { p.eps_s as f64 };
         let steps = if p.ring_quality { 900 } else { p.effective_steps() };
         let flares = kerr_cpu::make_flares(p);

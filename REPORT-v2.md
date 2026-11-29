@@ -50,7 +50,7 @@ These were required by the measured tests and are documented in `shared/referenc
 | T11a–e time domain | PASS | determinism exact; shear 3.39x; period 96.093 M; echo delay 26.42 M; far-side emission 23.13 M earlier |
 | T12 redshift identity | **PASS** | max relative mismatch 2.12e-16 |
 | T13 GPU vs reference | PASS | WGSL and GLSL vs f64: worst mean display diff 0.0444% (ergo_out), order counts identical ≥99.92%; live app Kerr GPU screenshot produced |
-| T14 cross-language | PARTIAL | Python/moderngl GLSL and Rust/wgpu WGSL agree with f64 (≤0.044%); C++ harness blocked by missing OSMesa headers; C# not ported |
+| T14 cross-language | PARTIAL | Shader harnesses agree with f64 ≤0.044%; live Rust GPU vs Python/C++ GPU: identical below the top ~100 rows (8.7e-6 mean diff), but Intel GL float-FBO readback loses the top rows at 1280x720 (whole-image diff 4.8-6.2%). C# not ported |
 | T15 progressive accumulation | NOT DONE | not implemented |
 | T16 no NaNs/blanks | NOT DONE for v2 | v1 images still pass; v2 states not rendered |
 | T17 fallback/smoke | PARTIAL | v2 HUD runs Kerr GPU smoke (177 frames / 6 s, 30 fps at 611x344) and legacy GPU 60 fps; CPU fallback renders but ~1 fps; light-curve plot absent |
@@ -121,6 +121,11 @@ do pass; they are the foundation the remaining ports must use.
   rows for T_sim/flares/integrator, view 3, Space=pause / O=orbit, and CLI flags for
   `--integrator`, `--rk`, `--eps`, `--ring-quality`, `--view 3`, `--time`, `--turb`,
   `--corr`, `--flares`, `--seed`, `--check-legacy`, `--check-orders`, `--time-checks`.
+
+The Python and C++ apps now also run the Kerr GLSL shader through their GPU paths,
+with the same CLI flags. At 1280x720 on the Intel GL device, the GLSL FBO readback drops
+the top rows of the image, so whole-image cross-language diffs are 4.8-6.2%; below row 120
+the images agree to 8.7e-6. This is a readback artefact, not a shader difference.
 
 The live Rust GPU path now uses the Kerr WGSL compute shader (`GpuRenderer::render_kerr`),
 with headless screenshots and a `rust-v2-kerr-gpu.png` sample. It reaches ~30 fps at tier 0

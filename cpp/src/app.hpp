@@ -39,6 +39,17 @@ struct AppState {
     float yaw = 0.6f;
     float pitch = 0.16f;
     int tier = 0;
+    bool integrator_kerr = true;
+    int rk_order = 4;
+    float eps_s = 0.06f;
+    bool ring_quality = false;
+    float ring_boost = 1.0f;
+    double t_sim = 0.0;
+    float time_rate = 8.0f;
+    bool paused = false;
+    float turb_sigma = 0.7f, turb_corr = 1.5f;
+    float flare_rate = 1.5f, flare_brightness = 3.0f;
+    unsigned seed = 1;
 
     RenderParams params(int w, int h, float phase) const;
 };

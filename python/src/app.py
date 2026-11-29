@@ -6,6 +6,7 @@ import time
 
 import glfw
 import imgui
+import numpy as np
 import moderngl
 from imgui.integrations.glfw import GlfwRenderer
 
@@ -196,7 +197,12 @@ class App:
         if not black:
             if not self.cpu_mode and self.gpu is not None:
                 try:
-                    self.display_tex = self.gpu.render(p)
+                    if p.integrator_kerr:
+                        data = self.gpu.render_kerr(p)
+                        self.display_tex = self.gpu.upload_cpu(
+                            np.frombuffer(data, dtype=np.uint8).reshape((rh, rw, 4)))
+                    else:
+                        self.display_tex = self.gpu.render(p)
                 except Exception as exc:
                     self.gpu_error = f"GPU render failed: {exc}"
                     print(self.gpu_error, flush=True)

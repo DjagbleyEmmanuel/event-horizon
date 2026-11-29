@@ -19,6 +19,8 @@ public:
     bool init(std::string& error);
     // Renders at p.width x p.height. Returns the GL texture to display.
     unsigned int render(const RenderParams& p);
+    // Kerr shader render; returns RGBA8 pixels (top-down).
+    std::vector<uint8_t> render_kerr(const RenderParams& p);
     // Reads the main (pre-bloom) RGBA8 image, top-left origin.
     bool read_main(int& w, int& h, std::vector<uint8_t>& rgba, std::string& error);
     unsigned int upload_cpu(const std::vector<uint8_t>& rgba, int w, int h);
@@ -40,6 +42,8 @@ private:
     int cpu_w_ = 0, cpu_h_ = 0;
     int w_ = 0, h_ = 0;
     unsigned int display_tex_ = 0;
+    unsigned int prog_kerr_ = 0, fbo_kerr_ = 0, tex_kerr_ = 0;
+    int kerr_w_ = 0, kerr_h_ = 0;
 
     struct MainLoc {
         int R = -1, C = -1, ph = -1, fov = -1, tK = -1, br = -1, dop = -1, lens = -1,

@@ -62,6 +62,10 @@ RenderParams AppState::params(int w, int h, float phase) const {
     p.test_sky = false;
     p.phase = phase;
     p.tier = tier;
+    p.integrator_kerr = integrator_kerr; p.rk_order = rk_order; p.eps_s = eps_s;
+    p.ring_quality = ring_quality; p.ring_boost = ring_boost; p.t_sim = t_sim;
+    p.turb_sigma = turb_sigma; p.turb_corr = turb_corr;
+    p.flare_rate = flare_rate; p.flare_brightness = flare_brightness; p.seed = seed;
     return p;
 }
 
@@ -129,6 +133,8 @@ void App::refresh_telemetry() {
     add("Frame rate", buf);
     std::snprintf(buf, sizeof(buf), "%d / 4", state_.tier + 1);
     add("Quality tier", buf);
+    add("T_sim", std::to_string((long long)state_.t_sim) + " M", 0);
+    add("Integrator", state_.integrator_kerr ? ("Kerr RK" + std::to_string(state_.rk_order)) : "Legacy", 0);
     add("GPU", cpu_mode_ ? "CPU safe mode" : adapter_name_, cpu_mode_ ? 2 : 1);
 }
 
@@ -240,7 +246,13 @@ void App::frame() {
         display_tex_ = 0;
         last_render_w_ = last_render_h_ = 0;
     } else if (!cpu_mode_) {
-        const unsigned int tex = gpu_.render(p);
+        unsigned int tex = 0;
+        if (p.integrator_kerr) {
+            auto px = gpu_.render_kerr(p);
+            tex = gpu_.upload_cpu(px, p.width, p.height);
+        } else {
+            tex = gpu_.render(p);
+        }
         if (tex == 0) {
             gpu_error_ = "GPU render failed; switched to CPU renderer";
             std::fprintf(stderr, "%s\n", gpu_error_.c_str());

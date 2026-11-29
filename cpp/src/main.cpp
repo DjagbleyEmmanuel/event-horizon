@@ -34,6 +34,12 @@ struct Args {
     int width = 1280, height = 720;
     bool cpu = false, print_physics = false;
     float smoke = -1.0f;
+    bool integrator_kerr = true;
+    int rk = 4;
+    float eps = 0.06f, ring_boost = 1.0f, turb = 0.7f, corr = 1.5f, flares = 1.5f, flare_brightness = 3.0f;
+    bool ring_quality = false, test_flat_disk = false;
+    double time = 0.0;
+    unsigned seed = 1;
 };
 
 float getf(const std::string& s) { return std::strtof(s.c_str(), nullptr); }
@@ -65,6 +71,18 @@ Args parse(int argc, char** argv) {
         else if (k == "--bloom") a.bloom = getf(next());
         else if (k == "--render-scale") a.render_scale = getf(next());
         else if (k == "--smoke") a.smoke = getf(next());
+        else if (k == "--integrator") a.integrator_kerr = next() != "legacy";
+        else if (k == "--rk") a.rk = geti(next());
+        else if (k == "--eps") a.eps = getf(next());
+        else if (k == "--ring-quality") a.ring_quality = true;
+        else if (k == "--ring-boost") a.ring_boost = getf(next());
+        else if (k == "--time") a.time = std::strtod(next().c_str(), nullptr);
+        else if (k == "--turb") a.turb = getf(next());
+        else if (k == "--corr") a.corr = getf(next());
+        else if (k == "--flares") a.flares = getf(next());
+        else if (k == "--flare-brightness") a.flare_brightness = getf(next());
+        else if (k == "--seed") a.seed = (unsigned)geti(next());
+        else if (k == "--test-flat-disk") a.test_flat_disk = true;
         else if (k == "--no-disk") a.no_disk = true;
         else if (k == "--no-stars") a.no_stars = true;
         else if (k == "--no-lens") a.no_lens = true;
@@ -110,11 +128,23 @@ eh::RenderParams params_from(const Args& a, int w, int h) {
     p.bloom = a.bloom;
     p.render_scale = a.render_scale;
     p.observer = parse_obs(a.obs);
-    p.view = std::max(0, std::min(2, a.view));
+    p.view = std::max(0, std::min(3, a.view));
     p.disk = !a.no_disk;
     p.stars = !a.no_stars;
     p.lensing = !a.no_lens;
     p.test_sky = a.test_sky;
+    p.integrator_kerr = a.integrator_kerr;
+    p.rk_order = (unsigned)a.rk;
+    p.eps_s = a.eps;
+    p.ring_quality = a.ring_quality;
+    p.ring_boost = a.ring_boost;
+    p.t_sim = a.time;
+    p.turb_sigma = a.turb;
+    p.turb_corr = a.corr;
+    p.flare_rate = a.flares;
+    p.flare_brightness = a.flare_brightness;
+    p.seed = a.seed;
+    (void)a.test_flat_disk;
     return p;
 }
 
@@ -203,6 +233,11 @@ int screenshot(const Args& a) {
                     eh::GpuRenderer gpu;
                     std::string err;
                     if (gpu.init(err)) {
+                        if (p.integrator_kerr) {
+                            pixels = gpu.render_kerr(p);
+                            used_gpu = true;
+                            std::printf("headless GPU: Kerr GLSL\n");
+                        } else {
                         gpu.render(p);
                         int gw = 0, gh = 0;
                         std::string rerr;
@@ -211,6 +246,7 @@ int screenshot(const Args& a) {
                             std::printf("headless GPU: %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
                         } else {
                             std::fprintf(stderr, "GPU readback failed: %s\n", rerr.c_str());
+                        }
                         }
                     } else {
                         std::fprintf(stderr, "GPU init failed: %s\nFalling back to the CPU renderer.\n", err.c_str());

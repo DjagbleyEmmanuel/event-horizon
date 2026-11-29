@@ -46,6 +46,18 @@ def cli():
     ap.add_argument("--bloom", type=float, default=0.0)
     ap.add_argument("--render-scale", type=float, default=0.6)
     ap.add_argument("--smoke", type=float, default=-1.0)
+    ap.add_argument("--integrator", default="kerr", choices=("kerr","legacy"))
+    ap.add_argument("--rk", type=int, default=4)
+    ap.add_argument("--eps", type=float, default=0.06)
+    ap.add_argument("--ring-quality", action="store_true")
+    ap.add_argument("--ring-boost", type=float, default=1.0)
+    ap.add_argument("--time", type=float, default=0.0)
+    ap.add_argument("--turb", type=float, default=0.7)
+    ap.add_argument("--corr", type=float, default=1.5)
+    ap.add_argument("--flares", type=float, default=1.5)
+    ap.add_argument("--flare-brightness", type=float, default=3.0)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--test-flat-disk", action="store_true")
     return ap.parse_args()
 
 
@@ -74,6 +86,18 @@ def params_from(args, w, h):
     st.auto_orbit = False
     p = st.params(w, h, 0.0)
     p.test_sky = args.test_sky
+    p.integrator_kerr = args.integrator == "kerr"
+    p.rk_order = args.rk
+    p.eps_s = args.eps
+    p.ring_quality = args.ring_quality
+    p.ring_boost = args.ring_boost
+    p.t_sim = args.time
+    p.turb_sigma = args.turb
+    p.turb_corr = args.corr
+    p.flare_rate = args.flares
+    p.flare_brightness = args.flare_brightness
+    p.seed = args.seed
+    p.test_flat_disk = args.test_flat_disk
     return p
 
 
@@ -133,9 +157,13 @@ def screenshot(args):
                 ctx = moderngl.create_context(require=430)
                 from gpu import GpuRenderer
                 renderer = GpuRenderer(ctx)
-                renderer.render(p)
-                gw, gh, data = renderer.read_main()
-                pixels = Image.frombytes("RGBA", (gw, gh), data)
+                if p.integrator_kerr:
+                    data = renderer.render_kerr(p)
+                    pixels = Image.frombytes("RGBA", (w, h), data)
+                else:
+                    renderer.render(p)
+                    gw, gh, data = renderer.read_main()
+                    pixels = Image.frombytes("RGBA", (gw, gh), data)
                 used_gpu = True
                 print("headless GPU:", ctx.info["GL_RENDERER"])
             except Exception as exc:

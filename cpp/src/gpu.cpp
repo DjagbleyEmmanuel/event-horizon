@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "shaders.hpp"
+#include "kerr_camera.hpp"
 
 namespace eh {
 
@@ -92,6 +93,8 @@ bool GpuRenderer::init(std::string& error) {
     if (!prog_bloom_) return false;
     prog_present_ = link(kFullscreenVS, kPresentFS, "present", error);
     if (!prog_present_) return false;
+    prog_kerr_ = link(kFullscreenVS, kKerrFS, "kerr", error);
+    if (!prog_kerr_) return false;
 
     glGenVertexArrays(1, &vao_);
 
@@ -222,6 +225,82 @@ unsigned int GpuRenderer::render(const RenderParams& p) {
     return display_tex_;
 }
 
+std::vector<uint8_t> GpuRenderer::render_kerr(const RenderParams& p) {
+    int w = std::max(1, p.width), h = std::max(1, p.height);
+    if (!fbo_kerr_ || kerr_w_ != w || kerr_h_ != h) {
+        if (fbo_kerr_) glDeleteFramebuffers(1, &fbo_kerr_);
+        if (tex_kerr_) glDeleteTextures(1, &tex_kerr_);
+        glGenTextures(1, &tex_kerr_);
+        glBindTexture(GL_TEXTURE_2D, tex_kerr_);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, w, h, 0, GL_RGBA, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glGenFramebuffers(1, &fbo_kerr_);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo_kerr_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex_kerr_, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        kerr_w_ = w; kerr_h_ = h;
+    }
+    double a = p.spin;
+    auto ap = p.camera_pos();
+    std::array<double,3> app = {ap[0],ap[1],ap[2]};
+    auto pk = ehk::app_to_kerr(app);
+    auto fwd = ehk::mul(pk, -1.0/ehk::norm(pk));
+    auto r0 = ehk::cross(fwd, ehk::V{0,0,1});
+    if (ehk::norm(r0) < 1e-9) r0 = ehk::V{1,0,0};
+    auto right = ehk::normalized(r0);
+    auto up = ehk::cross(right, fwd);
+    auto cam = ehk::make_camera(a, app, fwd, right, up);
+    auto S1 = [&](const char* n, float x){ glUniform1i(glGetUniformLocation(prog_kerr_,n),0); glUniform1f(glGetUniformLocation(prog_kerr_,n),x); };
+    auto S2 = [&](const char* n, float x, float y){ glUniform2f(glGetUniformLocation(prog_kerr_,n),x,y); };
+    auto S3 = [&](const char* n, float x, float y, float z){ glUniform3f(glGetUniformLocation(prog_kerr_,n),x,y,z); };
+    auto S4 = [&](const char* n, std::array<double,4> v){ glUniform4f(glGetUniformLocation(prog_kerr_,n),(float)v[0],(float)v[1],(float)v[2],(float)v[3]); };
+    glUseProgram(prog_kerr_);
+    S2("R", (float)w, (float)h);
+    S3("camPos", (float)cam.pos.x,(float)cam.pos.y,(float)cam.pos.z);
+    S4("camU", cam.u); S4("camEf", cam.ef); S4("camEr", cam.er); S4("camEu", cam.eu);
+    S1("A", (float)a); S1("RPLUS", (float)ehk::horizon_m(a)); S1("RISCO", (float)ehk::isco_m(a));
+    S1("F", 1.0f/std::tan(p.fov_deg*3.14159265f/360.0f));
+    S1("EPS", p.ring_quality ? 0.03f : p.eps_s);
+    S1("STEPS", (float)(p.ring_quality ? 900 : p.effective_steps()));
+    S1("TSIM", (float)p.t_sim); S1("SIGMA", p.turb_sigma); S1("CORR", p.turb_corr);
+    S1("NFL", 0.0f); S1("RINGB", p.ring_boost); S1("BR", p.brightness);
+    S1("TK", p.temp); S1("DOP", p.doppler); S1("ROUT", 26.0f); S1("DISKON", p.disk?1.0f:0.0f);
+    glUniform1i(glGetUniformLocation(prog_kerr_,"RK"), (int)p.rk_order);
+    glUniform1i(glGetUniformLocation(prog_kerr_,"VIEW"), p.view);
+    glUniform1i(glGetUniformLocation(prog_kerr_,"SKYMODE"), p.test_sky?1:(p.stars?0:2));
+    glUniform1i(glGetUniformLocation(prog_kerr_,"OUTMODE"), 0);
+    S2("JIT", 0.0f, 0.0f);
+    S1("SPOTON", p.hotspot?1.0f:0.0f);
+    glUniform4f(glGetUniformLocation(prog_kerr_,"SPOT"), p.hotspot?6.0f:0.0f, 1.0f, 0.5f, p.hotspot?2.0f*p.flare_brightness:0.0f);
+    float zeros[128] = {};
+    glUniform4fv(glGetUniformLocation(prog_kerr_,"FL"), 32, zeros);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo_kerr_);
+    glViewport(0,0,w,h);
+    glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLES,0,3);
+    glFinish();
+    std::vector<float> raw(size_t(w)*h*4);
+    glReadPixels(0,0,w,h,GL_RGBA,GL_FLOAT,raw.data());
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+    glUseProgram(0);
+    std::vector<uint8_t> out(size_t(w)*h*4);
+    for (int y=0;y<h;y++) {
+      for (int x=0;x<w;x++) {
+        int i = y*w + x;
+        int src = (h-1-y)*w + x;
+        for (int c=0;c<3;c++) {
+            float v = raw[size_t(src)*4+c] * p.exposure;
+            v = p.aces ? std::clamp((v*(2.51f*v+0.03f))/(v*(2.43f*v+0.59f)+0.14f),0.0f,1.0f)
+                       : 1.0f-std::exp(-v);
+            out[size_t(i)*4+c] = uint8_t(std::pow(v,1.0f/2.2f)*255.0f);
+        }
+        out[size_t(i)*4+3] = 255;
+      }
+    }
+    return out;
+}
+
 bool GpuRenderer::read_main(int& w, int& h, std::vector<uint8_t>& rgba, std::string& error) {
     if (!fbo_main_) {
         error = "no render target";
@@ -266,6 +345,9 @@ void GpuRenderer::shutdown() {
     if (prog_main_) glDeleteProgram(prog_main_);
     if (prog_bloom_) glDeleteProgram(prog_bloom_);
     if (prog_present_) glDeleteProgram(prog_present_);
+    if (prog_kerr_) glDeleteProgram(prog_kerr_);
+    if (fbo_kerr_) glDeleteFramebuffers(1, &fbo_kerr_);
+    if (tex_kerr_) glDeleteTextures(1, &tex_kerr_);
     cpu_tex_ = vao_ = prog_main_ = prog_bloom_ = prog_present_ = 0;
 }
 
