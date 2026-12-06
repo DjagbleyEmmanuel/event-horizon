@@ -230,103 +230,106 @@ pub fn render_kerr(p: &RenderParams, w: usize, h: usize) -> Vec<u8> {
     let risco = isco_m(a);
     let rout = 26.0f64;
 
-    out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
-        for x in 0..w {
-            let u = ((x as f64 + 0.5) - 0.5 * w as f64) / h as f64;
-            let v = (0.5 * h as f64 - (y as f64 + 0.5)) / h as f64;
-            let s0 = cam.initial_state(a, u, v, f, betaa);
-            let t = trace(a, s0, eps, steps, p.rk_order as usize);
-            let mut cr = 0.0;
-            let mut cg = 0.0;
-            let mut cb = 0.0;
-            let mut max_order = 0usize;
-            let mut tr = 1.0f64;
-            for hit in &t.hits {
-                let rr = hit.r;
-                if rr <= a || rr > rout {
-                    continue;
-                }
-                let g = redshift(a, hit, [1.0, 0.0, 0.0, 0.0]);
-                let tm = (risco / rr).powf(0.75)
-                    * (1.0 - (risco / rr).min(1.0).sqrt() + 0.03).powf(0.25)
-                    * 2.05;
-                let phi = hit.y.atan2(hit.x);
-                let turb = turbulence(p, rr, phi, p.t_sim + hit.t_ray);
-                let fl = flares_total(&flares, p, rr, phi, p.t_sim + hit.t_ray);
-                let dens0 = ((0.22 * (rr - risco).min(0.0).exp()) * 0.0 + 1.0)
-                    * (1.0 - ((rr - rout * 0.55) / (rout - rout * 0.55)).clamp(0.0, 1.0))
-                    * (0.35 + 1.1 * fbm3(rr * phi.cos() * 1.6, 0.3, rr * phi.sin() * 1.6))
-                    * (0.18 + (turb + fl).max(0.0));
-                let al = (dens0.clamp(0.0, 1.0) * 0.85).min(0.82);
-                let (br, bg, bbv) = bb(p.temp as f64 * tm * g);
-                let boost = if hit.order >= 1 {
-                    p.ring_boost as f64
-                } else {
-                    1.0
-                };
-                let scale = g.powi(4) * tm * tm * p.brightness as f64 * 8.0 * boost;
-                if p.view == 3 {
-                    let (or, og, ob) = match hit.order {
-                        0 => (1.0, 0.6, 0.2),
-                        1 => (0.1, 0.8, 1.0),
-                        2 => (1.0, 0.1, 0.8),
-                        _ => (0.1, 1.0, 0.2),
+    let mut work = || {
+        out.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+            for x in 0..w {
+                let u = ((x as f64 + 0.5) - 0.5 * w as f64) / h as f64;
+                let v = (0.5 * h as f64 - (y as f64 + 0.5)) / h as f64;
+                let s0 = cam.initial_state(a, u, v, f, betaa);
+                let t = trace(a, s0, eps, steps, p.rk_order as usize);
+                let mut cr = 0.0;
+                let mut cg = 0.0;
+                let mut cb = 0.0;
+                let mut max_order = 0usize;
+                let mut tr = 1.0f64;
+                for hit in &t.hits {
+                    let rr = hit.r;
+                    if rr <= a || rr > rout {
+                        continue;
+                    }
+                    let g = redshift(a, hit, [1.0, 0.0, 0.0, 0.0]);
+                    let tm = (risco / rr).powf(0.75)
+                        * (1.0 - (risco / rr).min(1.0).sqrt() + 0.03).powf(0.25)
+                        * 2.05;
+                    let phi = hit.y.atan2(hit.x);
+                    let turb = turbulence(p, rr, phi, p.t_sim + hit.t_ray);
+                    let fl = flares_total(&flares, p, rr, phi, p.t_sim + hit.t_ray);
+                    let dens0 = ((0.22 * (rr - risco).min(0.0).exp()) * 0.0 + 1.0)
+                        * (1.0 - ((rr - rout * 0.55) / (rout - rout * 0.55)).clamp(0.0, 1.0))
+                        * (0.35 + 1.1 * fbm3(rr * phi.cos() * 1.6, 0.3, rr * phi.sin() * 1.6))
+                        * (0.18 + (turb + fl).max(0.0));
+                    let al = (dens0.clamp(0.0, 1.0) * 0.85).min(0.82);
+                    let (br, bg, bbv) = bb(p.temp as f64 * tm * g);
+                    let boost = if hit.order >= 1 {
+                        p.ring_boost as f64
+                    } else {
+                        1.0
                     };
-                    cr += or * al * tr;
-                    cg += og * al * tr;
-                    cb += ob * al * tr;
+                    let scale = g.powi(4) * tm * tm * p.brightness as f64 * 8.0 * boost;
+                    if p.view == 3 {
+                        let (or, og, ob) = match hit.order {
+                            0 => (1.0, 0.6, 0.2),
+                            1 => (0.1, 0.8, 1.0),
+                            2 => (1.0, 0.1, 0.8),
+                            _ => (0.1, 1.0, 0.2),
+                        };
+                        cr += or * al * tr;
+                        cg += og * al * tr;
+                        cb += ob * al * tr;
+                    } else {
+                        cr += br * scale * tr * al;
+                        cg += bg * scale * tr * al;
+                        cb += bbv * scale * tr * al;
+                    }
+                    tr *= 1.0 - al * 0.72;
+                    max_order = max_order.max(hit.order);
+                }
+                if !t.captured && p.stars {
+                    // sky direction in app coordinates
+                    let d = t.final_dir;
+                    let (sr, sg, sb) = sky(d.0, -d.2, d.1, 1.0);
+                    cr += sr * tr;
+                    cg += sg * tr;
+                    cb += sb * tr;
+                }
+                if p.test_sky {
+                    if !t.captured {
+                        cr += 0.5 * tr;
+                        cg += 0.5 * tr;
+                        cb += 0.5 * tr;
+                    }
                 } else {
-                    cr += br * scale * tr * al;
-                    cg += bg * scale * tr * al;
-                    cb += bbv * scale * tr * al;
+                    cr *= p.exposure as f64;
+                    cg *= p.exposure as f64;
+                    cb *= p.exposure as f64;
+                    if p.aces {
+                        let ac = |c: f64| {
+                            ((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14))
+                                .clamp(0.0, 1.0)
+                                .powf(1.0 / 2.2)
+                        };
+                        cr = ac(cr);
+                        cg = ac(cg);
+                        cb = ac(cb);
+                    } else {
+                        cr = (1.0 - (-cr).exp()).powf(1.0 / 2.2);
+                        cg = (1.0 - (-cg).exp()).powf(1.0 / 2.2);
+                        cb = (1.0 - (-cb).exp()).powf(1.0 / 2.2);
+                    }
+                    let vig = 1.0 - 0.3 * (u * u + v * v);
+                    cr = (cr * vig).clamp(0.0, 1.0);
+                    cg = (cg * vig).clamp(0.0, 1.0);
+                    cb = (cb * vig).clamp(0.0, 1.0);
                 }
-                tr *= 1.0 - al * 0.72;
-                max_order = max_order.max(hit.order);
+                let _ = max_order;
+                let o = x * 4;
+                row[o] = (cr * 255.0).clamp(0.0, 255.0) as u8;
+                row[o + 1] = (cg * 255.0).clamp(0.0, 255.0) as u8;
+                row[o + 2] = (cb * 255.0).clamp(0.0, 255.0) as u8;
+                row[o + 3] = 255;
             }
-            if !t.captured && p.stars {
-                // sky direction in app coordinates
-                let d = t.final_dir;
-                let (sr, sg, sb) = sky(d.0, -d.2, d.1, 1.0);
-                cr += sr * tr;
-                cg += sg * tr;
-                cb += sb * tr;
-            }
-            if p.test_sky {
-                if !t.captured {
-                    cr += 0.5 * tr;
-                    cg += 0.5 * tr;
-                    cb += 0.5 * tr;
-                }
-            } else {
-                cr *= p.exposure as f64;
-                cg *= p.exposure as f64;
-                cb *= p.exposure as f64;
-                if p.aces {
-                    let ac = |c: f64| {
-                        ((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14))
-                            .clamp(0.0, 1.0)
-                            .powf(1.0 / 2.2)
-                    };
-                    cr = ac(cr);
-                    cg = ac(cg);
-                    cb = ac(cb);
-                } else {
-                    cr = (1.0 - (-cr).exp()).powf(1.0 / 2.2);
-                    cg = (1.0 - (-cg).exp()).powf(1.0 / 2.2);
-                    cb = (1.0 - (-cb).exp()).powf(1.0 / 2.2);
-                }
-                let vig = 1.0 - 0.3 * (u * u + v * v);
-                cr = (cr * vig).clamp(0.0, 1.0);
-                cg = (cg * vig).clamp(0.0, 1.0);
-                cb = (cb * vig).clamp(0.0, 1.0);
-            }
-            let _ = max_order;
-            let o = x * 4;
-            row[o] = (cr * 255.0).clamp(0.0, 255.0) as u8;
-            row[o + 1] = (cg * 255.0).clamp(0.0, 255.0) as u8;
-            row[o + 2] = (cb * 255.0).clamp(0.0, 255.0) as u8;
-            row[o + 3] = 255;
-        }
-    });
+        });
+    };
+    crate::params::with_thread_budget(p.cpu_threads, work);
     out
 }

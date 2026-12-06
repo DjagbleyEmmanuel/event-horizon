@@ -70,7 +70,7 @@ NuGet cache, docs, shared specs and screenshots:
 ```bash
 /media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
 /media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
-sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.3_amd64.deb
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.4_amd64.deb
 ```
 
 It installs a desktop-menu entry named **Event Horizon** (with a procedural icon in
@@ -87,8 +87,10 @@ startup (override with `EVENT_HORIZON_SETTINGS`). This file is deliberately outs
 settings survive reboots and installed-deb runs — the original ROOT-only rule is relaxed for
 this one user-preferences file.
 
-New RENDER controls: **Frame rate cap**, **Auto quality governor**, **Quality tier**, and
-**Auto zoom (keep hole visible)**. CPU mode now uses the smooth legacy renderer by default;
+New RENDER controls: **Frame rate cap**, **CPU budget %** (default 50%), **Eco mode**
+(tier 0, ≤30 fps), **Auto quality governor**, **Quality tier**, and
+**Auto zoom (keep hole visible)**. The telemetry panel shows a live frame-time graph and the
+active CPU thread count. CPU mode now uses the smooth legacy renderer by default;
 enable **Kerr on CPU (slow)** only if you want the accurate integrator on CPU. Auto zoom
 compensates the field of view when zooming past ~14 Rs so the hole never disappears.
 

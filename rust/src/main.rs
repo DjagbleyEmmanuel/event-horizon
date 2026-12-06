@@ -124,7 +124,12 @@ struct Cli {
     check_legacy: Option<f64>,
     #[arg(long)]
     check_orders: bool,
-    #[arg(long)] annotations: bool,
+    #[arg(long)]
+    annotations: bool,
+    #[arg(long, default_value_t = 50)]
+    thread_budget: u32,
+    #[arg(long)]
+    eco: bool,
     #[arg(long, default_value_t = 1)]
     annotation_density: u32,
     #[arg(long, default_value_t = 14.0)]
@@ -196,6 +201,8 @@ fn state_from_cli(cli: &Cli) -> AppState {
     st.seed = cli.seed;
     st.annotations_enabled = cli.annotations;
     st.annotation_density = cli.annotation_density.min(1);
+    st.thread_budget_percent = cli.thread_budget.clamp(10, 100);
+    st.eco_mode = cli.eco;
     st
 }
 

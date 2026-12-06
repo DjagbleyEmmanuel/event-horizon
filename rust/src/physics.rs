@@ -76,8 +76,8 @@ pub fn circular_orbit_timing_rs(r_rs: f64, a: f64, log10_mass: f64) -> Option<(f
     }
     let omega = 1.0 / (r.powf(1.5) + a);
     // g(∂t + Ω∂φ, ∂t + Ω∂φ) on the Kerr equator (Boyer–Lindquist).
-    let gv = -(1.0 - 2.0 / r) - 4.0 * a * omega / r
-        + omega * omega * (r * r + a * a + 2.0 * a * a / r);
+    let gv =
+        -(1.0 - 2.0 / r) - 4.0 * a * omega / r + omega * omega * (r * r + a * a + 2.0 * a * a / r);
     if gv >= 0.0 {
         return None;
     }

@@ -66,6 +66,8 @@ pub struct AppState {
     pub annotations_enabled: bool,
     pub annotation_density: u32,
     pub annotation_timings: bool,
+    pub thread_budget_percent: u32,
+    pub eco_mode: bool,
 }
 
 impl Default for AppState {
@@ -118,6 +120,8 @@ impl Default for AppState {
             annotations_enabled: false,
             annotation_density: 1,
             annotation_timings: true,
+            thread_budget_percent: 50,
+            eco_mode: false,
         }
     }
 }
@@ -157,7 +161,7 @@ impl AppState {
             view: self.view,
             test_sky: self.test_sky,
             phase,
-            tier: self.tier,
+            tier: if self.eco_mode { 0 } else { self.tier },
             integrator_kerr: self.integrator_kerr,
             rk_order: self.rk_order,
             eps_s: self.eps_s,
@@ -176,6 +180,8 @@ impl AppState {
             annotations_enabled: self.annotations_enabled,
             annotation_density: self.annotation_density,
             annotation_timings: self.annotation_timings,
+            cpu_threads: crate::params::cpu_thread_count(self.thread_budget_percent),
+            eco_mode: self.eco_mode,
         }
     }
 }
@@ -211,6 +217,9 @@ pub struct App {
     smoke_deadline: Option<Instant>,
     save_timer: f32,
     force_cpu: bool,
+    frame_ms: [f32; 120],
+    frame_hist_len: usize,
+    frame_hist_next: usize,
     hover_probe: Option<crate::annotations::ProbeReading>,
     pinned_probe: Option<crate::annotations::ProbeReading>,
 }
@@ -279,6 +288,9 @@ impl App {
             smoke_deadline: smoke_seconds
                 .map(|s| Instant::now() + std::time::Duration::from_secs_f32(s)),
             save_timer: 0.0,
+            frame_ms: [0.0; 120],
+            frame_hist_len: 0,
+            frame_hist_next: 0,
             hover_probe: None,
             pinned_probe: None,
             force_cpu,
@@ -395,6 +407,18 @@ impl App {
         rows.push(TelRow {
             label: "Quality tier".into(),
             value: format!("{} / 4", s.tier + 1),
+            color: TEXT,
+        });
+        rows.push(TelRow {
+            label: "CPU threads".into(),
+            value: format!(
+                "{} / {} ({}%)",
+                crate::params::cpu_thread_count(s.thread_budget_percent),
+                std::thread::available_parallelism()
+                    .map(|n| n.get())
+                    .unwrap_or(4),
+                s.thread_budget_percent
+            ),
             color: TEXT,
         });
         rows.push(TelRow {
@@ -515,9 +539,10 @@ impl App {
             egui::Order::Foreground,
             egui::Id::new("scifi-annotations"),
         ));
-        let center3 = basis
-            .project(arr, [0.0, 0.0, 0.0])
-            .unwrap_or([0.5 * (screen.min.x + screen.max.x), 0.5 * (screen.min.y + screen.max.y)]);
+        let center3 = basis.project(arr, [0.0, 0.0, 0.0]).unwrap_or([
+            0.5 * (screen.min.x + screen.max.x),
+            0.5 * (screen.min.y + screen.max.y),
+        ]);
         let center = egui::pos2(center3[0], center3[1]);
         let (vis_left, vis_right) = if self.show_hud {
             (screen.min.x + 312.0, screen.max.x - 312.0)
@@ -537,10 +562,15 @@ impl App {
             let pts: Vec<egui::Pos2> = projected
                 .iter()
                 .filter(|(i, _)| {
-                    matches!(nodes[*i].kind, NodeKind::PhotonRing | NodeKind::ShadowCorner)
+                    matches!(
+                        nodes[*i].kind,
+                        NodeKind::PhotonRing | NodeKind::ShadowCorner
+                    )
                 })
                 .map(|(_, p)| *p)
-                .filter(|p| p.x > vis_left && p.x < vis_right && p.y > screen.min.y && p.y < screen.max.y)
+                .filter(|p| {
+                    p.x > vis_left && p.x < vis_right && p.y > screen.min.y && p.y < screen.max.y
+                })
                 .collect();
             if pts.len() >= 4 {
                 let minx = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
@@ -573,11 +603,20 @@ impl App {
         let mut placed_labels: Vec<egui::Rect> = Vec::new();
         for (i, anchor) in &projected {
             let node = &nodes[*i];
-            if anchor.x < vis_left || anchor.x > vis_right || anchor.y < screen.min.y + 4.0 || anchor.y > screen.max.y - 4.0 {
+            if anchor.x < vis_left
+                || anchor.x > vis_right
+                || anchor.y < screen.min.y + 4.0
+                || anchor.y > screen.max.y - 4.0
+            {
                 continue;
             }
             let col = egui::Color32::from_rgb(node.color[0], node.color[1], node.color[2]);
-            let dim_col = egui::Color32::from_rgba_unmultiplied(node.color[0], node.color[1], node.color[2], 170);
+            let dim_col = egui::Color32::from_rgba_unmultiplied(
+                node.color[0],
+                node.color[1],
+                node.color[2],
+                170,
+            );
             // Marker: small diamond + centre dot; photon ring gets a halo circle.
             let r = 6.0f32;
             let pts = [
@@ -599,7 +638,11 @@ impl App {
 
             let mut lines: Vec<String> = vec![format!("{} {}", node.code, node.title)];
             if self.state.annotation_timings && node.kind != NodeKind::ShadowCorner {
-                lines.push(timing_line(node, params.log_mass as f64, params.spin as f64));
+                lines.push(timing_line(
+                    node,
+                    params.log_mass as f64,
+                    params.spin as f64,
+                ));
             }
             let font = egui::FontId::monospace(9.5);
             let galleys: Vec<_> = lines
@@ -614,7 +657,11 @@ impl App {
                 egui::vec2(0.85, 0.45)
             } else {
                 let d = *anchor - center;
-                if d.length() > 1.0 { d.normalized() } else { egui::vec2(1.0, 0.0) }
+                if d.length() > 1.0 {
+                    d.normalized()
+                } else {
+                    egui::vec2(1.0, 0.0)
+                }
             };
             let mut lx = if outward.x > 0.3 {
                 anchor.x + 18.0
@@ -630,24 +677,28 @@ impl App {
             } else {
                 anchor.y - height * 0.5
             };
-            lx = lx.clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
-            ly = ly.clamp(screen.min.y + 6.0, (screen.max.y - height - 6.0).max(screen.min.y + 6.0));
+            lx = lx.clamp(
+                vis_left + 4.0,
+                (vis_right - width - 4.0).max(vis_left + 4.0),
+            );
+            ly = ly.clamp(
+                screen.min.y + 6.0,
+                (screen.max.y - height - 6.0).max(screen.min.y + 6.0),
+            );
             // Simple collision avoidance: nudge down until the label box is clear.
             for _ in 0..24 {
-                let cand = egui::Rect::from_min_size(
-                    egui::pos2(lx, ly),
-                    egui::vec2(width, height),
-                );
-                let hits = placed_labels
-                    .iter()
-                    .any(|r| cand.intersects(r.expand(2.0)));
+                let cand = egui::Rect::from_min_size(egui::pos2(lx, ly), egui::vec2(width, height));
+                let hits = placed_labels.iter().any(|r| cand.intersects(r.expand(2.0)));
                 if !hits {
                     break;
                 }
                 ly += height + 4.0;
                 if ly + height > screen.max.y - 6.0 {
                     ly = screen.min.y + 6.0;
-                    lx = (lx + width * 0.5).clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
+                    lx = (lx + width * 0.5).clamp(
+                        vis_left + 4.0,
+                        (vis_right - width - 4.0).max(vis_left + 4.0),
+                    );
                 }
             }
             let rect = egui::Rect::from_min_size(egui::pos2(lx, ly), egui::vec2(width, height));
@@ -688,10 +739,7 @@ impl App {
                 egui::vec2(0.0, 1.0),
                 egui::vec2(0.0, -1.0),
             ] {
-                painter.line_segment(
-                    [pos + d * 5.0, pos + d * 18.0],
-                    egui::Stroke::new(1.0, col),
-                );
+                painter.line_segment([pos + d * 5.0, pos + d * 18.0], egui::Stroke::new(1.0, col));
             }
             painter.circle_filled(pos, 2.0, col);
             let mut lines = vec![
@@ -710,21 +758,29 @@ impl App {
             let height: f32 = galleys.iter().map(|g| g.size().y).sum::<f32>() + 10.0;
             let mut lx = pos.x + 16.0;
             let mut ly = pos.y - height - 12.0;
-            if lx + width > vis_right - 4.0 { lx = pos.x - width - 16.0; }
-            if ly < screen.min.y + 6.0 { ly = pos.y + 16.0; }
-            lx = lx.clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
-            ly = ly.clamp(screen.min.y + 6.0, (screen.max.y - height - 6.0).max(screen.min.y + 6.0));
+            if lx + width > vis_right - 4.0 {
+                lx = pos.x - width - 16.0;
+            }
+            if ly < screen.min.y + 6.0 {
+                ly = pos.y + 16.0;
+            }
+            lx = lx.clamp(
+                vis_left + 4.0,
+                (vis_right - width - 4.0).max(vis_left + 4.0),
+            );
+            ly = ly.clamp(
+                screen.min.y + 6.0,
+                (screen.max.y - height - 6.0).max(screen.min.y + 6.0),
+            );
             for _ in 0..16 {
-                let cand = egui::Rect::from_min_size(
-                    egui::pos2(lx, ly),
-                    egui::vec2(width, height),
-                );
+                let cand = egui::Rect::from_min_size(egui::pos2(lx, ly), egui::vec2(width, height));
                 if !placed_labels.iter().any(|r| cand.intersects(r.expand(2.0))) {
                     break;
                 }
                 ly += height + 4.0;
                 if ly + height > screen.max.y - 6.0 {
-                    ly = (pos.y - height - 12.0).clamp(screen.min.y + 6.0, screen.max.y - height - 6.0);
+                    ly = (pos.y - height - 12.0)
+                        .clamp(screen.min.y + 6.0, screen.max.y - height - 6.0);
                     break;
                 }
             }
@@ -847,10 +903,18 @@ impl App {
             );
             sci_toggle(ui, &mut self.state.annotations_enabled);
             ui.label(
-                egui::RichText::new(if self.state.annotations_enabled { "ON" } else { "OFF" })
-                    .color(if self.state.annotations_enabled { HIGHLIGHT } else { DIM })
-                    .size(11.0)
-                    .strong(),
+                egui::RichText::new(if self.state.annotations_enabled {
+                    "ON"
+                } else {
+                    "OFF"
+                })
+                .color(if self.state.annotations_enabled {
+                    HIGHLIGHT
+                } else {
+                    DIM
+                })
+                .size(11.0)
+                .strong(),
             );
         });
         ui.label(
@@ -993,6 +1057,10 @@ impl App {
 
         section(ui, "RENDER");
         ui.add(egui::Slider::new(&mut self.state.fps_cap, 15..=144).text("Frame rate cap"));
+        ui.add(
+            egui::Slider::new(&mut self.state.thread_budget_percent, 10..=100).text("CPU budget %"),
+        );
+        ui.checkbox(&mut self.state.eco_mode, "Eco mode (tier 0 · ≤30 fps)");
         ui.checkbox(&mut self.state.auto_quality, "Auto quality governor");
         ui.checkbox(&mut self.state.auto_zoom, "Auto zoom (keep hole visible)");
         ui.checkbox(&mut self.state.cpu_kerr, "Kerr on CPU (slow)");
@@ -1041,6 +1109,63 @@ impl App {
             .color(DIM)
             .size(9.0),
         );
+        // Frame-time graph (last 120 frames).
+        ui.add_space(8.0);
+        ui.label(
+            egui::RichText::new("FRAME TIME")
+                .color(ACCENT)
+                .size(10.5)
+                .strong(),
+        );
+        let (graph_rect, _) = ui.allocate_exact_size(egui::vec2(276.0, 42.0), egui::Sense::hover());
+        {
+            let painter = ui.painter().clone();
+            painter.rect_filled(
+                graph_rect,
+                egui::CornerRadius::same(4),
+                egui::Color32::from_rgb(10, 16, 26),
+            );
+            painter.rect_stroke(
+                graph_rect,
+                egui::CornerRadius::same(4),
+                egui::Stroke::new(1.0, BORDER),
+                egui::StrokeKind::Inside,
+            );
+            let cap = if self.state.eco_mode {
+                self.state.fps_cap.min(30)
+            } else {
+                self.state.fps_cap
+            } as f32;
+            let target_ms = 1000.0 / cap.max(1.0);
+            let ty = graph_rect.bottom() - (target_ms / 50.0).clamp(0.0, 1.0) * graph_rect.height();
+            painter.line_segment(
+                [
+                    egui::pos2(graph_rect.left(), ty),
+                    egui::pos2(graph_rect.right(), ty),
+                ],
+                egui::Stroke::new(1.0, ACCENT),
+            );
+            let n = self.frame_hist_len;
+            if n > 0 {
+                let bw = graph_rect.width() / self.frame_ms.len() as f32;
+                for i in 0..n {
+                    let idx =
+                        (self.frame_hist_next + self.frame_ms.len() - n + i) % self.frame_ms.len();
+                    let ms = self.frame_ms[idx];
+                    let bh = ((ms / 50.0).clamp(0.0, 1.0) * graph_rect.height()).max(1.0);
+                    let x = graph_rect.left() + i as f32 * bw;
+                    let col = if ms <= target_ms { HIGHLIGHT } else { ACCENT };
+                    painter.rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::pos2(x, graph_rect.bottom() - bh),
+                            egui::vec2(bw.max(1.0), bh),
+                        ),
+                        egui::CornerRadius::same(0),
+                        col,
+                    );
+                }
+            }
+        }
         if self.state.annotations_enabled {
             ui.add_space(10.0);
             ui.label(
@@ -1059,15 +1184,25 @@ impl App {
                         .strong(),
                 );
                 if self.pinned_probe.is_some() {
-                    ui.label(egui::RichText::new("PINNED — click elsewhere to move").color(DIM).size(9.0));
+                    ui.label(
+                        egui::RichText::new("PINNED — click elsewhere to move")
+                            .color(DIM)
+                            .size(9.0),
+                    );
                 }
                 ui.label(egui::RichText::new(&r.meaning).color(TEXT).size(9.5));
                 ui.add_space(4.0);
                 let mut rows: Vec<(String, String)> = vec![
-                    ("Sector".into(), format!("{} · {:.0}°", r.compass, r.polar_deg)),
+                    (
+                        "Sector".into(),
+                        format!("{} · {:.0}°", r.compass, r.polar_deg),
+                    ),
                     ("Shadow radii".into(), format!("{:.2} ρs", r.shadow_q)),
                     ("Impact b".into(), format!("{:.2} Rs", r.impact_rs)),
-                    ("Local radius".into(), format!("{:.3} Rs", r.local_radius_rs)),
+                    (
+                        "Local radius".into(),
+                        format!("{:.3} Rs", r.local_radius_rs),
+                    ),
                     ("Clock dτ/dt".into(), format!("{:.4}", r.clock_rate)),
                     ("Light time".into(), physics::fmt_time(r.light_travel_s)),
                     ("Tidal 2 m".into(), physics::fmt_g(r.tidal_g)),
@@ -1126,11 +1261,19 @@ fn sci_toggle(ui: &mut egui::Ui, value: &mut bool) -> egui::Response {
         egui::Stroke::new(1.0, BORDER),
         egui::StrokeKind::Inside,
     );
-    let kx = if on { rect.right() - 12.0 } else { rect.left() + 12.0 };
+    let kx = if on {
+        rect.right() - 12.0
+    } else {
+        rect.left() + 12.0
+    };
     painter.circle_filled(
         egui::pos2(kx, rect.center().y),
         8.0,
-        if on { egui::Color32::from_rgb(4, 10, 18) } else { TEXT },
+        if on {
+            egui::Color32::from_rgb(4, 10, 18)
+        } else {
+            TEXT
+        },
     );
     response
 }
@@ -1197,6 +1340,12 @@ impl eframe::App for App {
         if raw_dt > 1e-5 {
             self.fps += (1.0 / raw_dt - self.fps) * 0.05;
         }
+        self.frame_ms[self.frame_hist_next] = (raw_dt * 1000.0).clamp(0.0, 100.0);
+        self.frame_hist_next = (self.frame_hist_next + 1) % self.frame_ms.len();
+        self.frame_hist_len = self
+            .frame_hist_len
+            .saturating_add(1)
+            .min(self.frame_ms.len());
 
         // --- input -------------------------------------------------------
         let (delta, scroll, primary_down, pointer_pos, pointer_clicked) = ctx.input(|i| {
@@ -1271,7 +1420,12 @@ impl eframe::App for App {
         let base_h = (screen.height() * ppp * self.state.render_scale)
             .round()
             .max(1.0) as u32;
-        let budget = (700000.0 * TIER_FRACTIONS[self.state.tier]) as u32;
+        let budget_tier = if self.state.eco_mode {
+            0
+        } else {
+            self.state.tier
+        };
+        let budget = (700000.0 * TIER_FRACTIONS[budget_tier]) as u32;
         let mut w = base_w;
         let mut h = base_h;
         if w.saturating_mul(h) > budget {
@@ -1282,7 +1436,14 @@ impl eframe::App for App {
 
         let black = self.state.observer == ObserverMode::FreeFall && self.state.dist < 0.97;
         let params = self.state.params(w, h, self.phase);
-        self.update_probes(&params, screen, pointer_pos, pointer_clicked, primary_down, over_hud);
+        self.update_probes(
+            &params,
+            screen,
+            pointer_pos,
+            pointer_clicked,
+            primary_down,
+            over_hud,
+        );
 
         // --- GPU / CPU image ---------------------------------------------
         let mut drawn = false;
@@ -1476,7 +1637,12 @@ impl eframe::App for App {
         }
 
         let _ = HIGHLIGHT;
-        let cap = self.state.fps_cap.clamp(15, 240) as f32;
+        let cap = (if self.state.eco_mode {
+            self.state.fps_cap.min(30)
+        } else {
+            self.state.fps_cap
+        })
+        .clamp(15, 240) as f32;
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(1.0 / cap));
     }
 }

@@ -6,7 +6,7 @@ set -euo pipefail
 PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$PKG_DIR/.." && pwd)"
 STAGE="$PKG_DIR/staging"
-OUT="$PKG_DIR/event-horizon_1.0.3_amd64.deb"
+OUT="$PKG_DIR/event-horizon_1.0.4_amd64.deb"
 DEST="$STAGE/opt/event-horizon"
 
 echo "== staging package in $STAGE"
@@ -79,7 +79,7 @@ chmod 755 "$STAGE/usr/local/bin/event-horizon"
 
 cat > "$STAGE/DEBIAN/control" <<'EOF'
 Package: event-horizon
-Version: 1.0.3
+Version: 1.0.4
 Section: science
 Priority: optional
 Architecture: amd64

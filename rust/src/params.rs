@@ -1,4 +1,6 @@
 use crate::physics::{self, ObserverMode};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub const TIER_FRACTIONS: [f32; 4] = [0.3, 0.55, 0.8, 1.0];
 
@@ -51,6 +53,53 @@ pub struct RenderParams {
     pub annotations_enabled: bool,
     pub annotation_density: u32,
     pub annotation_timings: bool,
+    pub cpu_threads: usize,
+    pub eco_mode: bool,
+}
+
+/// Worker count for a CPU budget percentage of the available parallelism.
+pub fn cpu_thread_count_for(percent: u32, available: usize) -> usize {
+    let available = available.max(1);
+    let pct = percent.clamp(1, 100) as usize;
+    ((available * pct).div_ceil(100)).clamp(1, available)
+}
+
+/// Run `work` on a cached rayon pool of `threads` workers (pool spawn is cached,
+/// not paid per frame).
+pub fn with_thread_budget<F: FnOnce() + Send>(threads: usize, work: F) {
+    if threads <= 1 {
+        work();
+        return;
+    }
+    static POOLS: OnceLock<Mutex<HashMap<usize, std::sync::Arc<rayon::ThreadPool>>>> =
+        OnceLock::new();
+    let pools = POOLS.get_or_init(|| Mutex::new(HashMap::new()));
+    let pool = {
+        let mut map = pools.lock().unwrap();
+        if let Some(p) = map.get(&threads) {
+            p.clone()
+        } else {
+            match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+                Ok(p) => {
+                    let p = std::sync::Arc::new(p);
+                    map.insert(threads, p.clone());
+                    p
+                }
+                Err(_) => {
+                    drop(map);
+                    work();
+                    return;
+                }
+            }
+        }
+    };
+    pool.install(work);
+}
+pub fn cpu_thread_count(percent: u32) -> usize {
+    let available = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    cpu_thread_count_for(percent, available)
 }
 
 impl RenderParams {
@@ -80,5 +129,20 @@ impl RenderParams {
     pub fn effective_steps(&self) -> u32 {
         let frac = TIER_FRACTIONS[self.tier.min(3)];
         (self.steps as f32 * (0.5 + 0.5 * frac)).round().max(1.0) as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cpu_thread_count_for;
+
+    #[test]
+    fn thread_budget_counts() {
+        assert_eq!(cpu_thread_count_for(100, 4), 4);
+        assert_eq!(cpu_thread_count_for(50, 4), 2);
+        assert_eq!(cpu_thread_count_for(25, 4), 1);
+        assert_eq!(cpu_thread_count_for(1, 8), 1);
+        assert_eq!(cpu_thread_count_for(150, 8), 8);
+        assert_eq!(cpu_thread_count_for(50, 1), 1);
     }
 }

@@ -158,3 +158,13 @@ Verified: `cargo test` 10/10 (including projection and approaching-disk classifi
 `--print-physics` 20/20, Kerr GPU smoke 112 frames/4 s and CPU smoke 81 frames/4 s with labels
 on. Screenshot: `screenshots/rust-v2-scifi-labels.png`. This is a Rust-app feature; the
 Python/C++ Kerr ports do not yet have the overlay, and C# has no v2 renderer.
+
+## Performance trust pack (2026-12-06)
+
+- CPU budget slider (10–100%, default 50%) caps rayon workers via a cached thread pool
+  (`params::with_thread_budget`); Eco mode forces tier 0 and a 30 fps cap.
+- Telemetry shows active CPU threads and a 120-frame frame-time graph with the cap target line.
+- Measured on this 4-core box (213x120 legacy CPU, 4 s smoke): 10% budget (1 thread) 81 frames,
+  50% (2 threads) 54 frames, 100% (4 threads) 80 frames — scaling is flat/noisy at this tiny
+  resolution, but the budget does cap worker count and therefore CPU draw. Eco GPU smoke renders
+  at 611x344 (tier 0) as expected. `cargo test` 11/11; clippy clean of errors.

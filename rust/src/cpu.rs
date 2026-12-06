@@ -244,134 +244,138 @@ pub fn render_cpu(p: &RenderParams, cw: usize, ch: usize) -> Vec<u8> {
     let t_k = p.temp;
     let ph = p.phase;
 
-    out.par_chunks_mut(cw * 4).enumerate().for_each(|(y, row)| {
-        for x in 0..cw {
-            let uvx = ((x as f32 + 0.5) - 0.5 * wf) / hf;
-            let uvy = (0.5 * hf - (y as f32 + 0.5)) / hf;
-            let mut v = (fwd * f + rt * uvx + up * uvy).normalize();
-            let mut pos = ro;
+    let mut work = || {
+        out.par_chunks_mut(cw * 4).enumerate().for_each(|(y, row)| {
+            for x in 0..cw {
+                let uvx = ((x as f32 + 0.5) - 0.5 * wf) / hf;
+                let uvy = (0.5 * hf - (y as f32 + 0.5)) / hf;
+                let mut v = (fwd * f + rt * uvx + up * uvy).normalize();
+                let mut pos = ro;
 
-            if bm > 1e-4 {
-                let bh = bvec / bm;
-                let pa = v.dot(bh);
-                let gm = 1.0 / (1.0 - bm * bm).sqrt();
-                v = (bh * ((pa + bm) / (1.0 + bm * pa)) + (v - bh * pa) / (gm * (1.0 + bm * pa)))
-                    .normalize();
-            }
-
-            let lvec = pos.cross(v);
-            let h2 = lvec.dot(lvec) * lens;
-            let mut col = V3::splat(0.0);
-            let mut tr = 1.0f32;
-            let mut hor = false;
-
-            for i in 0..420usize {
-                if i >= steps {
-                    break;
+                if bm > 1e-4 {
+                    let bh = bvec / bm;
+                    let pa = v.dot(bh);
+                    let gm = 1.0 / (1.0 - bm * bm).sqrt();
+                    v = (bh * ((pa + bm) / (1.0 + bm * pa))
+                        + (v - bh * pa) / (gm * (1.0 + bm * pa)))
+                        .normalize();
                 }
-                let r = pos.length();
-                if r < rh {
-                    hor = true;
-                    break;
-                }
-                if r > 90.0 && pos.dot(v) > 0.0 {
-                    break;
-                }
-                let dt = clampf(0.07 * (r - rh + 0.15), 0.015, 2.5);
-                let mut a = pos * (-1.5 * h2 / (r * r * r * r * r));
-                a = a + v
-                    .cross((pos * (3.0 * pos.y / r) / r - V3::new(0.0, 1.0, 0.0)) / (r * r * r))
-                    * (lens * p.spin * 0.5);
-                let vraw = v + a * dt;
-                let vn = vraw.normalize();
-                let pn = pos + vraw * dt;
 
-                if disk_on > 0.5 && !p.test_sky && pos.y * pn.y < 0.0 {
-                    let t = pos.y / (pos.y - pn.y);
-                    let hp = mix(pos, pn, t);
-                    let rr = (hp.x * hp.x + hp.z * hp.z).sqrt();
-                    if rr > rh && rr < rout {
-                        let om = (0.5 / (rr * rr * rr)).sqrt();
-                        let a2 = hp.z.atan2(hp.x) + ph * om;
-                        let qx = rr * a2.cos();
-                        let qz = rr * a2.sin();
-                        let n = fbm(V3::new(qx * 1.6, 0.3, qz * 1.6));
-                        let bd = n3(V3::new(rr * 7.0, 0.0, 2.0));
-                        let dens = mixf(
-                            0.22 * (2.0 * (rr - rin).min(0.0)).exp(),
-                            1.0,
-                            smoothstep(rin, rin + 0.5, rr),
-                        ) * (1.0 - smoothstep(rout * 0.55, rout, rr))
-                            * (0.35 + 1.1 * n)
-                            * (0.7 + 0.6 * bd);
-                        let tm = (rin / rr).powf(0.75)
-                            * (1.0 - (rin / rr).min(1.0).sqrt() + 0.03).powf(0.25)
-                            * 2.05;
-                        let vk = (0.5 / rr).sqrt().min(0.8);
-                        let vel = V3::new(hp.z, 0.0, -hp.x) / rr;
-                        let d = (1.0 - vk * vk).sqrt() / (1.0 + vk * vel.dot(vn));
-                        let sh = mixf(1.0, d, dop) * (1.0 - 1.0 / rr).max(0.03).sqrt();
-                        let hc = V3::new((ph * 0.0632).cos(), 0.0, -(ph * 0.0632).sin()) * 5.0;
-                        let hd = V3::new(hp.x - hc.x, 0.0, hp.z - hc.z);
-                        let hotspot = if p.hotspot {
-                            1.0 + 5.0 * (-hd.dot(hd) / 0.5).exp()
-                        } else {
-                            1.0
-                        };
-                        let em = bb(t_k * tm * sh)
-                            * (sh.powf(4.0) * tm * tm * br * 2.6 * (0.6 + 0.8 * n) * hotspot);
-                        let al = clampf(dens * 0.9, 0.0, 1.0);
-                        col = col + em * (tr * al);
-                        tr *= 1.0 - al * 0.9;
+                let lvec = pos.cross(v);
+                let h2 = lvec.dot(lvec) * lens;
+                let mut col = V3::splat(0.0);
+                let mut tr = 1.0f32;
+                let mut hor = false;
+
+                for i in 0..420usize {
+                    if i >= steps {
+                        break;
+                    }
+                    let r = pos.length();
+                    if r < rh {
+                        hor = true;
+                        break;
+                    }
+                    if r > 90.0 && pos.dot(v) > 0.0 {
+                        break;
+                    }
+                    let dt = clampf(0.07 * (r - rh + 0.15), 0.015, 2.5);
+                    let mut a = pos * (-1.5 * h2 / (r * r * r * r * r));
+                    a = a + v.cross(
+                        (pos * (3.0 * pos.y / r) / r - V3::new(0.0, 1.0, 0.0)) / (r * r * r),
+                    ) * (lens * p.spin * 0.5);
+                    let vraw = v + a * dt;
+                    let vn = vraw.normalize();
+                    let pn = pos + vraw * dt;
+
+                    if disk_on > 0.5 && !p.test_sky && pos.y * pn.y < 0.0 {
+                        let t = pos.y / (pos.y - pn.y);
+                        let hp = mix(pos, pn, t);
+                        let rr = (hp.x * hp.x + hp.z * hp.z).sqrt();
+                        if rr > rh && rr < rout {
+                            let om = (0.5 / (rr * rr * rr)).sqrt();
+                            let a2 = hp.z.atan2(hp.x) + ph * om;
+                            let qx = rr * a2.cos();
+                            let qz = rr * a2.sin();
+                            let n = fbm(V3::new(qx * 1.6, 0.3, qz * 1.6));
+                            let bd = n3(V3::new(rr * 7.0, 0.0, 2.0));
+                            let dens = mixf(
+                                0.22 * (2.0 * (rr - rin).min(0.0)).exp(),
+                                1.0,
+                                smoothstep(rin, rin + 0.5, rr),
+                            ) * (1.0 - smoothstep(rout * 0.55, rout, rr))
+                                * (0.35 + 1.1 * n)
+                                * (0.7 + 0.6 * bd);
+                            let tm = (rin / rr).powf(0.75)
+                                * (1.0 - (rin / rr).min(1.0).sqrt() + 0.03).powf(0.25)
+                                * 2.05;
+                            let vk = (0.5 / rr).sqrt().min(0.8);
+                            let vel = V3::new(hp.z, 0.0, -hp.x) / rr;
+                            let d = (1.0 - vk * vk).sqrt() / (1.0 + vk * vel.dot(vn));
+                            let sh = mixf(1.0, d, dop) * (1.0 - 1.0 / rr).max(0.03).sqrt();
+                            let hc = V3::new((ph * 0.0632).cos(), 0.0, -(ph * 0.0632).sin()) * 5.0;
+                            let hd = V3::new(hp.x - hc.x, 0.0, hp.z - hc.z);
+                            let hotspot = if p.hotspot {
+                                1.0 + 5.0 * (-hd.dot(hd) / 0.5).exp()
+                            } else {
+                                1.0
+                            };
+                            let em = bb(t_k * tm * sh)
+                                * (sh.powf(4.0) * tm * tm * br * 2.6 * (0.6 + 0.8 * n) * hotspot);
+                            let al = clampf(dens * 0.9, 0.0, 1.0);
+                            col = col + em * (tr * al);
+                            tr *= 1.0 - al * 0.9;
+                        }
+                    }
+
+                    pos = pn;
+                    v = vraw;
+                }
+
+                if !hor {
+                    if p.test_sky {
+                        col = col + V3::splat(0.5) * tr;
+                    } else {
+                        col = col + sky(v.normalize(), stars) * tr;
                     }
                 }
 
-                pos = pn;
-                v = vraw;
-            }
-
-            if !hor {
+                let (mut cr, mut cg, mut cb);
                 if p.test_sky {
-                    col = col + V3::splat(0.5) * tr;
+                    cr = col.x;
+                    cg = col.y;
+                    cb = col.z;
                 } else {
-                    col = col + sky(v.normalize(), stars) * tr;
-                }
-            }
-
-            let (mut cr, mut cg, mut cb);
-            if p.test_sky {
-                cr = col.x;
-                cg = col.y;
-                cb = col.z;
-            } else {
-                col = col * p.exposure;
-                let tm = |c: f32| {
-                    let c = if p.aces {
-                        clampf(
-                            (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14),
-                            0.0,
-                            1.0,
-                        )
-                    } else {
-                        1.0 - (-c).exp()
+                    col = col * p.exposure;
+                    let tm = |c: f32| {
+                        let c = if p.aces {
+                            clampf(
+                                (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14),
+                                0.0,
+                                1.0,
+                            )
+                        } else {
+                            1.0 - (-c).exp()
+                        };
+                        c.powf(1.0 / 2.2)
                     };
-                    c.powf(1.0 / 2.2)
-                };
-                let vig = 1.0 - 0.3 * (uvx * uvx + uvy * uvy);
-                let frag_y = hf - (y as f32 + 0.5);
-                let dither = (h31(V3::new(x as f32 + 0.5, frag_y, ph)) - 0.5) / 255.0;
-                cr = (tm(col.x) * vig + dither).clamp(0.0, 1.0);
-                cg = (tm(col.y) * vig + dither).clamp(0.0, 1.0);
-                cb = (tm(col.z) * vig + dither).clamp(0.0, 1.0);
-            }
+                    let vig = 1.0 - 0.3 * (uvx * uvx + uvy * uvy);
+                    let frag_y = hf - (y as f32 + 0.5);
+                    let dither = (h31(V3::new(x as f32 + 0.5, frag_y, ph)) - 0.5) / 255.0;
+                    cr = (tm(col.x) * vig + dither).clamp(0.0, 1.0);
+                    cg = (tm(col.y) * vig + dither).clamp(0.0, 1.0);
+                    cb = (tm(col.z) * vig + dither).clamp(0.0, 1.0);
+                }
 
-            let o = x * 4;
-            row[o] = (cr * 255.0).round().clamp(0.0, 255.0) as u8;
-            row[o + 1] = (cg * 255.0).round().clamp(0.0, 255.0) as u8;
-            row[o + 2] = (cb * 255.0).round().clamp(0.0, 255.0) as u8;
-            row[o + 3] = 255;
-        }
-    });
+                let o = x * 4;
+                row[o] = (cr * 255.0).round().clamp(0.0, 255.0) as u8;
+                row[o + 1] = (cg * 255.0).round().clamp(0.0, 255.0) as u8;
+                row[o + 2] = (cb * 255.0).round().clamp(0.0, 255.0) as u8;
+                row[o + 3] = 255;
+            }
+        });
+    };
+    crate::params::with_thread_budget(p.cpu_threads, work);
 
     out
 }

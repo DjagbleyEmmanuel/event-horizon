@@ -111,7 +111,10 @@ pub fn pointer_in_viewport(pointer: [f32; 2], screen: [f32; 4], hud_visible: boo
     } else {
         (screen[0] + 8.0, screen[2] - 8.0)
     };
-    pointer[0] >= left && pointer[0] <= right && pointer[1] >= screen[1] + 10.0 && pointer[1] <= screen[3] - 10.0
+    pointer[0] >= left
+        && pointer[0] <= right
+        && pointer[1] >= screen[1] + 10.0
+        && pointer[1] <= screen[3] - 10.0
 }
 
 fn disk_velocity(point: V3) -> V3 {
@@ -201,51 +204,52 @@ pub fn build_nodes(p: &RenderParams, density: u32) -> Vec<AnnotationNode> {
         let compass = compass_name(polar);
         let eq_point = [point[0], 0.0, point[2]];
         let rel_vel = dot(disk_velocity(eq_point), toward_camera);
-        let (title, detail, kind, prograde): (String, &str, NodeKind, Option<bool>) = if compass == "N" {
-            (
-                "PHOTON RING · TOP LIMB".to_string(),
-                "Polar limb: light loops over the poles at the capture boundary.",
-                NodeKind::PhotonRing,
-                None,
-            )
-        } else if compass == "S" {
-            (
-                "PHOTON RING · BOTTOM LIMB".to_string(),
-                "Polar limb: the lower capture/escape separatrix.",
-                NodeKind::PhotonRing,
-                None,
-            )
-        } else if compass == "E" || compass == "W" {
-            if rel_vel > 0.05 {
+        let (title, detail, kind, prograde): (String, &str, NodeKind, Option<bool>) =
+            if compass == "N" {
                 (
-                    "PHOTON RING · PROGRADE LIMB".to_string(),
-                    "Co-rotating photon orbits hug the hole; Kerr flattens this side.",
-                    NodeKind::PhotonRing,
-                    Some(true),
-                )
-            } else if rel_vel < -0.05 {
-                (
-                    "PHOTON RING · RETROGRADE LIMB".to_string(),
-                    "Counter-rotating photons orbit farther out on this limb.",
-                    NodeKind::PhotonRing,
-                    Some(false),
-                )
-            } else {
-                (
-                    "PHOTON RING · EQUATORIAL LIMB".to_string(),
-                    "Capture boundary for near-equatorial photons.",
+                    "PHOTON RING · TOP LIMB".to_string(),
+                    "Polar limb: light loops over the poles at the capture boundary.",
                     NodeKind::PhotonRing,
                     None,
                 )
-            }
-        } else {
-            (
-                format!("SHADOW CORNER {}", compass),
-                "Mixed spherical photon orbit: boundary between capture and escape.",
-                NodeKind::ShadowCorner,
-                None,
-            )
-        };
+            } else if compass == "S" {
+                (
+                    "PHOTON RING · BOTTOM LIMB".to_string(),
+                    "Polar limb: the lower capture/escape separatrix.",
+                    NodeKind::PhotonRing,
+                    None,
+                )
+            } else if compass == "E" || compass == "W" {
+                if rel_vel > 0.05 {
+                    (
+                        "PHOTON RING · PROGRADE LIMB".to_string(),
+                        "Co-rotating photon orbits hug the hole; Kerr flattens this side.",
+                        NodeKind::PhotonRing,
+                        Some(true),
+                    )
+                } else if rel_vel < -0.05 {
+                    (
+                        "PHOTON RING · RETROGRADE LIMB".to_string(),
+                        "Counter-rotating photons orbit farther out on this limb.",
+                        NodeKind::PhotonRing,
+                        Some(false),
+                    )
+                } else {
+                    (
+                        "PHOTON RING · EQUATORIAL LIMB".to_string(),
+                        "Capture boundary for near-equatorial photons.",
+                        NodeKind::PhotonRing,
+                        None,
+                    )
+                }
+            } else {
+                (
+                    format!("SHADOW CORNER {}", compass),
+                    "Mixed spherical photon orbit: boundary between capture and escape.",
+                    NodeKind::ShadowCorner,
+                    None,
+                )
+            };
         nodes.push(AnnotationNode {
             code: format!("PHR-{}", compass),
             title,
@@ -268,8 +272,7 @@ pub fn build_nodes(p: &RenderParams, density: u32) -> Vec<AnnotationNode> {
         nodes.push(AnnotationNode {
             code: if approaching { "ISCO-APP" } else { "ISCO-REC" }.into(),
             title: "ISCO · INNER EDGE".into(),
-            detail: "Last stable circular orbit. Inside this radius gas plunges inward."
-                .into(),
+            detail: "Last stable circular orbit. Inside this radius gas plunges inward.".into(),
             kind: NodeKind::Isco,
             point: mul(disk_right, sign * rin),
             radius_rs: Some(rin),
@@ -315,8 +318,7 @@ pub fn build_nodes(p: &RenderParams, density: u32) -> Vec<AnnotationNode> {
                     "OUTER DISK · {}",
                     if approaching { "NEAR SIDE" } else { "FAR SIDE" }
                 ),
-                detail: "Analytic disk model fades near 13 Rs; not a hard physical edge."
-                    .into(),
+                detail: "Analytic disk model fades near 13 Rs; not a hard physical edge.".into(),
                 kind: NodeKind::DiskOuter,
                 point: mul(disk_right, sign * 13.0),
                 radius_rs: Some(13.0),
@@ -346,8 +348,7 @@ pub fn build_nodes(p: &RenderParams, density: u32) -> Vec<AnnotationNode> {
     nodes.push(AnnotationNode {
         code: "HZN-00".into(),
         title: "EVENT HORIZON".into(),
-        detail: "Point of no return. The black disc you see is the shadow, not a surface."
-            .into(),
+        detail: "Point of no return. The black disc you see is the shadow, not a surface.".into(),
         kind: NodeKind::Horizon,
         point: mul(normalize(basis.pos), rh),
         radius_rs: Some(rh),
@@ -357,8 +358,7 @@ pub fn build_nodes(p: &RenderParams, density: u32) -> Vec<AnnotationNode> {
     nodes.push(AnnotationNode {
         code: "SNG-00".into(),
         title: "SINGULARITY".into(),
-        detail: "Hidden centre inside the horizon; no local surface or clock exists there."
-            .into(),
+        detail: "Hidden centre inside the horizon; no local surface or clock exists there.".into(),
         kind: NodeKind::Singularity,
         point: [0.0, 0.0, 0.0],
         radius_rs: Some(0.0),
@@ -378,7 +378,11 @@ pub fn timing_line(node: &AnnotationNode, log_mass: f64, spin: f64) -> String {
         ),
         NodeKind::PhotonRing => {
             let pro = node.photon_prograde.unwrap_or(false);
-            let a = if node.photon_prograde.is_some() { spin } else { 0.0 };
+            let a = if node.photon_prograde.is_some() {
+                spin
+            } else {
+                0.0
+            };
             format!(
                 "Tγ≈{} · τγ=0",
                 physics::fmt_time(physics::photon_orbit_period_s(a, pro, log_mass))
@@ -386,9 +390,7 @@ pub fn timing_line(node: &AnnotationNode, log_mass: f64, spin: f64) -> String {
         }
         NodeKind::ShadowCorner => "capture / escape separatrix".into(),
         NodeKind::Jet => "z=±9 Rs · outflow model".into(),
-        NodeKind::Ergosphere => {
-            "static limit · inside: co-rotation forced".into()
-        }
+        NodeKind::Ergosphere => "static limit · inside: co-rotation forced".into(),
         _ => {
             let r = node.radius_rs.unwrap_or(1.5);
             match physics::circular_orbit_timing_rs(r, spin, log_mass) {
@@ -477,15 +479,15 @@ pub fn classify_probe(
 
     let mut code = "DEEP-FIELD".to_string();
     let mut title = "DEEP FIELD / STARFIELD".to_string();
-    let mut meaning = "Escaping background ray. No local black-hole orbit is being sampled.".to_string();
+    let mut meaning =
+        "Escaping background ray. No local black-hole orbit is being sampled.".to_string();
     let mut color = [127, 155, 184];
     let mut local_radius = (q * bc).max(1.5);
     let mut representative = add(
         mul(basis.right, dx / shadow_px * bc),
         mul(basis.up, dy_up / shadow_px * bc),
     );
-    let mut clock_rate =
-        physics::clock_rate(physics::ObserverMode::Static, local_radius.max(1.01));
+    let mut clock_rate = physics::clock_rate(physics::ObserverMode::Static, local_radius.max(1.01));
     let mut coord_period = None;
     let mut proper_period = None;
 
@@ -542,14 +544,17 @@ pub fn classify_probe(
     } else if q < 0.98 {
         code = "SHD-IN".into();
         title = "INNER SHADOW".into();
-        meaning = "Near the capture boundary. Photons here just fall inward after looping the hole.".into();
+        meaning =
+            "Near the capture boundary. Photons here just fall inward after looping the hole."
+                .into();
         color = [255, 140, 120];
         local_radius = rh;
     } else if q <= 1.12 {
         code = format!("PHR-{}", compass);
         title = format!("PHOTON RING · {} LIMB", compass);
-        meaning = "Unstable photon orbits. A nudge sends photons inward (capture) or outward (escape)."
-            .into();
+        meaning =
+            "Unstable photon orbits. A nudge sends photons inward (capture) or outward (escape)."
+                .into();
         color = [84, 224, 255];
         local_radius = 1.5;
         let pro = compass == "E" || compass == "W";
@@ -570,16 +575,19 @@ pub fn classify_probe(
         if r < rh {
             code = "HZN-IN".into();
             title = "HORIZON INTERIOR (PLANE)".into();
-            meaning = "The disk-plane ray passes inside the horizon radius." .into();
+            meaning = "The disk-plane ray passes inside the horizon radius.".into();
             color = [255, 92, 120];
             clock_rate = 0.0;
         } else if r < rin {
             code = "PLG-00".into();
             title = "PLUNGING REGION".into();
-            meaning = "Inside the ISCO: stable circular orbits no longer exist, so gas spirals inward."
-                .into();
+            meaning =
+                "Inside the ISCO: stable circular orbits no longer exist, so gas spirals inward."
+                    .into();
             color = [255, 160, 90];
-            if let Some((c, pr, rate)) = physics::circular_orbit_timing_rs(r.max(rh), a, p.log_mass as f64) {
+            if let Some((c, pr, rate)) =
+                physics::circular_orbit_timing_rs(r.max(rh), a, p.log_mass as f64)
+            {
                 coord_period = Some(c);
                 proper_period = Some(pr);
                 clock_rate = rate;
@@ -590,21 +598,25 @@ pub fn classify_probe(
             if far_side && q > 1.05 {
                 code = "DSK-FAR".into();
                 title = "LENSED FAR SIDE OF DISK".into();
-                meaning = "The far side of the disk, bent around the shadow by gravitational lensing."
-                    .into();
+                meaning =
+                    "The far side of the disk, bent around the shadow by gravitational lensing."
+                        .into();
             } else if approaching {
                 code = "DSK-APP".into();
                 title = "APPROACHING DISK GAS".into();
-                meaning = "Gas moves toward us: Doppler-boosted, brighter and bluer."
-                    .into();
+                meaning = "Gas moves toward us: Doppler-boosted, brighter and bluer.".into();
             } else {
                 code = "DSK-REC".into();
                 title = "RECEDING DISK GAS".into();
-                meaning = "Gas moves away: Doppler-dimmed and redder."
-                    .into();
+                meaning = "Gas moves away: Doppler-dimmed and redder.".into();
             }
-            color = if approaching { [255, 214, 140] } else { [116, 166, 255] };
-            if let Some((c, pr, rate)) = physics::circular_orbit_timing_rs(r, a, p.log_mass as f64) {
+            color = if approaching {
+                [255, 214, 140]
+            } else {
+                [116, 166, 255]
+            };
+            if let Some((c, pr, rate)) = physics::circular_orbit_timing_rs(r, a, p.log_mass as f64)
+            {
                 coord_period = Some(c);
                 proper_period = Some(pr);
                 clock_rate = rate;
@@ -614,15 +626,14 @@ pub fn classify_probe(
         } else {
             code = "DSK-OUT".into();
             title = "OUTER DISK / DEEP FIELD".into();
-            meaning = "Beyond the analytic disk model edge (13 Rs); mostly background sky here."
-                .into();
+            meaning =
+                "Beyond the analytic disk model edge (13 Rs); mostly background sky here.".into();
             color = [127, 155, 184];
         }
     } else if q <= 1.50 {
         code = "PHR-GLOW".into();
         title = "PHOTON-RING GLOW".into();
-        meaning = "Higher-order lensed images wrap around the shadow here."
-            .into();
+        meaning = "Higher-order lensed images wrap around the shadow here.".into();
         color = [84, 224, 255];
         local_radius = 1.5;
         coord_period = Some(physics::photon_orbit_period_s(0.0, true, p.log_mass as f64));
@@ -636,7 +647,11 @@ pub fn classify_probe(
     };
     let light = norm(sub(representative, basis.pos)) * physics::schwarzschild_km(p.log_mass as f64)
         / physics::C_KM_S;
-    let tidal_r = if local_radius <= 0.0 { rh } else { local_radius.max(0.05) };
+    let tidal_r = if local_radius <= 0.0 {
+        rh
+    } else {
+        local_radius.max(0.05)
+    };
     ProbeReading {
         code,
         title,
@@ -675,7 +690,10 @@ mod tests {
         let b = CameraBasis::from_params(&p);
         let screen = [0.0f32, 0.0, 1280.0, 720.0];
         let c = b.project(screen, [0.0, 0.0, 0.0]).unwrap();
-        assert!((c[0] - 640.0).abs() < 2.0 && (c[1] - 360.0).abs() < 2.0, "center {c:?}");
+        assert!(
+            (c[0] - 640.0).abs() < 2.0 && (c[1] - 360.0).abs() < 2.0,
+            "center {c:?}"
+        );
         let r = b.project(screen, mul(b.right, 2.598)).unwrap();
         assert!(r[0] > c[0] && (r[1] - c[1]).abs() < 3.0);
         let u = b.project(screen, mul(b.up, 2.598)).unwrap();
@@ -703,10 +721,18 @@ mod tests {
         let screen = [0.0f32, 0.0, 1280.0, 720.0];
         let disk_right = normalize_disk_dir(b.right);
         let toward = mul(b.forward, -1.0);
-        let sign = if dot(disk_velocity(disk_right), toward) > 0.0 { 1.0 } else { -1.0 };
+        let sign = if dot(disk_velocity(disk_right), toward) > 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
         let pt = mul(disk_right, sign * 6.0);
         let sp = b.project(screen, pt).unwrap();
         let r = classify_probe(&p, &b, screen, sp);
-        assert!(r.disk_radius_rs.unwrap() > 5.0 && r.disk_radius_rs.unwrap() < 7.0, "r={:?}", r.disk_radius_rs);
+        assert!(
+            r.disk_radius_rs.unwrap() > 5.0 && r.disk_radius_rs.unwrap() < 7.0,
+            "r={:?}",
+            r.disk_radius_rs
+        );
     }
 }
