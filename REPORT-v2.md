@@ -143,3 +143,18 @@ light-curve HUD plot or async readback, and no v2 C++ app, Python app or C# code
 - Added Frame rate cap (15-144) and Quality tier sliders; the quality governor can be disabled.
   Auto zoom compensates FOV beyond 14 Rs; at `--dist 60` the traced shadow radius is 252 px
   instead of vanishing. Step budgets now scale with distance (max 1500 GPU / 500 CPU).
+
+## Sci-fi annotation mode (added 2026-12-06)
+
+Implemented in the Rust app (`rust/src/annotations.rs`): a persisted SCI-FI LABELS switch
+(left panel, `A` key) with Essential/Full density and optional timing readouts. Projected
+nodes label the event horizon, singularity, photon-ring limbs and diagonal shadow corners,
+ISCO, approaching/receding disk gas, outer disk and jet poles. Hovering scans the region
+under the cursor; clicking pins it. The right-hand SCI-FI TARGET card reports sector, shadow
+radii, impact parameter, local radius, clock rate, coordinate/proper orbital periods,
+light-travel time and tidal field, with a sci-fi explanation of the region.
+
+Verified: `cargo test` 10/10 (including projection and approaching-disk classification),
+`--print-physics` 20/20, Kerr GPU smoke 112 frames/4 s and CPU smoke 81 frames/4 s with labels
+on. Screenshot: `screenshots/rust-v2-scifi-labels.png`. This is a Rust-app feature; the
+Python/C++ Kerr ports do not yet have the overlay, and C# has no v2 renderer.

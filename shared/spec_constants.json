@@ -203,6 +203,24 @@
    27
   ],
   "lightcurve_samples": 600,
-  "accum_cap": 256
+  "accum_cap": 256,
+  "annotations": {
+   "switch": "SCI-FI LABELS (left panel) / A key",
+   "default": false,
+   "density_default": "Full labels",
+   "timings_default": true,
+   "hover": "scan region under cursor",
+   "click": "pin target",
+   "nodes": [
+    "HZN-00 event horizon",
+    "SNG-00 singularity",
+    "PHR-N/E/S/W photon limbs",
+    "PHR diagonals shadow corners",
+    "ISCO-APP/REC",
+    "DSK-APP/REC",
+    "DSK-OUT",
+    "JET-N/S"
+   ]
+  }
  }
 }

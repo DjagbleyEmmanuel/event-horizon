@@ -63,6 +63,9 @@ pub struct AppState {
     pub auto_quality: bool,
     pub auto_zoom: bool,
     pub cpu_kerr: bool,
+    pub annotations_enabled: bool,
+    pub annotation_density: u32,
+    pub annotation_timings: bool,
 }
 
 impl Default for AppState {
@@ -112,6 +115,9 @@ impl Default for AppState {
             auto_quality: false,
             auto_zoom: true,
             cpu_kerr: false,
+            annotations_enabled: false,
+            annotation_density: 1,
+            annotation_timings: true,
         }
     }
 }
@@ -167,6 +173,9 @@ impl AppState {
             flare_brightness: self.flare_brightness,
             seed: self.seed,
             test_flat_disk: false,
+            annotations_enabled: self.annotations_enabled,
+            annotation_density: self.annotation_density,
+            annotation_timings: self.annotation_timings,
         }
     }
 }
@@ -202,6 +211,8 @@ pub struct App {
     smoke_deadline: Option<Instant>,
     save_timer: f32,
     force_cpu: bool,
+    hover_probe: Option<crate::annotations::ProbeReading>,
+    pinned_probe: Option<crate::annotations::ProbeReading>,
 }
 
 impl App {
@@ -268,6 +279,8 @@ impl App {
             smoke_deadline: smoke_seconds
                 .map(|s| Instant::now() + std::time::Duration::from_secs_f32(s)),
             save_timer: 0.0,
+            hover_probe: None,
+            pinned_probe: None,
             force_cpu,
         };
         settings::load(&mut app.state);
@@ -456,6 +469,295 @@ impl App {
         }
     }
 
+    fn active_probe(&self) -> Option<&crate::annotations::ProbeReading> {
+        self.pinned_probe.as_ref().or(self.hover_probe.as_ref())
+    }
+
+    fn update_probes(
+        &mut self,
+        params: &RenderParams,
+        screen: egui::Rect,
+        pointer: Option<egui::Pos2>,
+        clicked: bool,
+        primary_down: bool,
+        over_hud: bool,
+    ) {
+        if !self.state.annotations_enabled {
+            self.hover_probe = None;
+            self.pinned_probe = None;
+            return;
+        }
+        let arr = [screen.min.x, screen.min.y, screen.max.x, screen.max.y];
+        let Some(pos) = pointer.filter(|pos| {
+            !over_hud && crate::annotations::pointer_in_viewport([pos.x, pos.y], arr, self.show_hud)
+        }) else {
+            if !primary_down {
+                self.hover_probe = None;
+            }
+            return;
+        };
+        let basis = crate::annotations::CameraBasis::from_params(params);
+        let reading = crate::annotations::classify_probe(params, &basis, arr, [pos.x, pos.y]);
+        if clicked {
+            self.pinned_probe = Some(reading.clone());
+        }
+        if self.pinned_probe.is_none() && !primary_down {
+            self.hover_probe = Some(reading);
+        }
+    }
+
+    fn draw_annotations(&self, ctx: &egui::Context, screen: egui::Rect, params: &RenderParams) {
+        use crate::annotations::{build_nodes, timing_line, NodeKind};
+
+        let basis = crate::annotations::CameraBasis::from_params(params);
+        let arr = [screen.min.x, screen.min.y, screen.max.x, screen.max.y];
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("scifi-annotations"),
+        ));
+        let center3 = basis
+            .project(arr, [0.0, 0.0, 0.0])
+            .unwrap_or([0.5 * (screen.min.x + screen.max.x), 0.5 * (screen.min.y + screen.max.y)]);
+        let center = egui::pos2(center3[0], center3[1]);
+        let (vis_left, vis_right) = if self.show_hud {
+            (screen.min.x + 312.0, screen.max.x - 312.0)
+        } else {
+            (screen.min.x + 8.0, screen.max.x - 8.0)
+        };
+        let nodes = build_nodes(params, self.state.annotation_density);
+        let mut projected: Vec<(usize, egui::Pos2)> = Vec::new();
+        for (i, node) in nodes.iter().enumerate() {
+            if let Some(sp) = basis.project(arr, node.point) {
+                projected.push((i, egui::pos2(sp[0], sp[1])));
+            }
+        }
+
+        // Shadow bounding brackets (literal corners) in full-density mode.
+        if self.state.annotation_density >= 1 {
+            let pts: Vec<egui::Pos2> = projected
+                .iter()
+                .filter(|(i, _)| {
+                    matches!(nodes[*i].kind, NodeKind::PhotonRing | NodeKind::ShadowCorner)
+                })
+                .map(|(_, p)| *p)
+                .filter(|p| p.x > vis_left && p.x < vis_right && p.y > screen.min.y && p.y < screen.max.y)
+                .collect();
+            if pts.len() >= 4 {
+                let minx = pts.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+                let maxx = pts.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+                let miny = pts.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+                let maxy = pts.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+                if maxx - minx > 20.0 && maxy - miny > 20.0 {
+                    let col = egui::Color32::from_rgba_unmultiplied(84, 224, 255, 150);
+                    let stroke = egui::Stroke::new(1.0, col);
+                    let l = 18.0f32;
+                    for (cx, cy, sx, sy) in [
+                        (minx, miny, 1.0f32, 1.0f32),
+                        (maxx, miny, -1.0, 1.0),
+                        (minx, maxy, 1.0, -1.0),
+                        (maxx, maxy, -1.0, -1.0),
+                    ] {
+                        painter.line_segment(
+                            [egui::pos2(cx, cy), egui::pos2(cx + sx * l, cy)],
+                            stroke,
+                        );
+                        painter.line_segment(
+                            [egui::pos2(cx, cy), egui::pos2(cx, cy + sy * l)],
+                            stroke,
+                        );
+                    }
+                }
+            }
+        }
+
+        let mut placed_labels: Vec<egui::Rect> = Vec::new();
+        for (i, anchor) in &projected {
+            let node = &nodes[*i];
+            if anchor.x < vis_left || anchor.x > vis_right || anchor.y < screen.min.y + 4.0 || anchor.y > screen.max.y - 4.0 {
+                continue;
+            }
+            let col = egui::Color32::from_rgb(node.color[0], node.color[1], node.color[2]);
+            let dim_col = egui::Color32::from_rgba_unmultiplied(node.color[0], node.color[1], node.color[2], 170);
+            // Marker: small diamond + centre dot; photon ring gets a halo circle.
+            let r = 6.0f32;
+            let pts = [
+                egui::pos2(anchor.x, anchor.y - r),
+                egui::pos2(anchor.x + r, anchor.y),
+                egui::pos2(anchor.x, anchor.y + r),
+                egui::pos2(anchor.x - r, anchor.y),
+            ];
+            for k in 0..4 {
+                painter.line_segment([pts[k], pts[(k + 1) % 4]], egui::Stroke::new(1.0, col));
+            }
+            painter.circle_filled(*anchor, 1.6, col);
+            if matches!(node.kind, NodeKind::PhotonRing) {
+                painter.circle_stroke(*anchor, 10.0, egui::Stroke::new(1.0, dim_col));
+            }
+            if node.kind == NodeKind::Horizon {
+                painter.circle_stroke(*anchor, 13.0, egui::Stroke::new(1.0, dim_col));
+            }
+
+            let mut lines: Vec<String> = vec![format!("{} {}", node.code, node.title)];
+            if self.state.annotation_timings && node.kind != NodeKind::ShadowCorner {
+                lines.push(timing_line(node, params.log_mass as f64, params.spin as f64));
+            }
+            let font = egui::FontId::monospace(9.5);
+            let galleys: Vec<_> = lines
+                .iter()
+                .map(|t| painter.layout_no_wrap(t.clone(), font.clone(), col))
+                .collect();
+            let width = galleys.iter().map(|g| g.size().x).fold(0.0f32, f32::max) + 12.0;
+            let height: f32 = galleys.iter().map(|g| g.size().y).sum::<f32>() + 10.0;
+            let outward = if node.code == "HZN-00" {
+                egui::vec2(-0.8, -0.5)
+            } else if node.code == "SNG-00" {
+                egui::vec2(0.85, 0.45)
+            } else {
+                let d = *anchor - center;
+                if d.length() > 1.0 { d.normalized() } else { egui::vec2(1.0, 0.0) }
+            };
+            let mut lx = if outward.x > 0.3 {
+                anchor.x + 18.0
+            } else if outward.x < -0.3 {
+                anchor.x - 18.0 - width
+            } else {
+                anchor.x - width * 0.5
+            };
+            let mut ly = if outward.y > 0.3 {
+                anchor.y + 14.0
+            } else if outward.y < -0.3 {
+                anchor.y - 14.0 - height
+            } else {
+                anchor.y - height * 0.5
+            };
+            lx = lx.clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
+            ly = ly.clamp(screen.min.y + 6.0, (screen.max.y - height - 6.0).max(screen.min.y + 6.0));
+            // Simple collision avoidance: nudge down until the label box is clear.
+            for _ in 0..24 {
+                let cand = egui::Rect::from_min_size(
+                    egui::pos2(lx, ly),
+                    egui::vec2(width, height),
+                );
+                let hits = placed_labels
+                    .iter()
+                    .any(|r| cand.intersects(r.expand(2.0)));
+                if !hits {
+                    break;
+                }
+                ly += height + 4.0;
+                if ly + height > screen.max.y - 6.0 {
+                    ly = screen.min.y + 6.0;
+                    lx = (lx + width * 0.5).clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
+                }
+            }
+            let rect = egui::Rect::from_min_size(egui::pos2(lx, ly), egui::vec2(width, height));
+            placed_labels.push(rect);
+            let edge = egui::pos2(
+                anchor.x.clamp(rect.min.x, rect.max.x),
+                anchor.y.clamp(rect.min.y, rect.max.y),
+            );
+            painter.line_segment([*anchor, edge], egui::Stroke::new(1.0, dim_col));
+            painter.rect_filled(
+                rect,
+                egui::CornerRadius::same(4),
+                egui::Color32::from_rgba_premultiplied(4, 10, 18, 205),
+            );
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(4),
+                egui::Stroke::new(1.0, dim_col),
+                egui::StrokeKind::Inside,
+            );
+            let mut ty = rect.min.y + 5.0;
+            for (li, g) in galleys.iter().enumerate() {
+                let c = if li == 0 { col } else { DIM };
+                painter.galley(egui::pos2(rect.min.x + 6.0, ty), (*g).clone(), c);
+                ty += g.size().y + 1.0;
+            }
+        }
+
+        // Probe marker + compact callout.
+        if let Some(r) = self.active_probe() {
+            let pos = egui::pos2(r.screen[0], r.screen[1]);
+            let col = egui::Color32::from_rgb(r.color[0], r.color[1], r.color[2]);
+            let pulse = 11.0 + 2.0 * ((self.frame_count as f32) * 0.08).sin();
+            painter.circle_stroke(pos, pulse, egui::Stroke::new(1.0, col));
+            for d in [
+                egui::vec2(1.0, 0.0),
+                egui::vec2(-1.0, 0.0),
+                egui::vec2(0.0, 1.0),
+                egui::vec2(0.0, -1.0),
+            ] {
+                painter.line_segment(
+                    [pos + d * 5.0, pos + d * 18.0],
+                    egui::Stroke::new(1.0, col),
+                );
+            }
+            painter.circle_filled(pos, 2.0, col);
+            let mut lines = vec![
+                format!("{} {}", r.code, r.title),
+                format!("q={:.2}ρs · b={:.2} Rs", r.shadow_q, r.impact_rs),
+            ];
+            if let Some(c) = r.coord_period_s {
+                lines.push(format!("T {}", physics::fmt_time(c)));
+            }
+            let font = egui::FontId::monospace(9.5);
+            let galleys: Vec<_> = lines
+                .iter()
+                .map(|t| painter.layout_no_wrap(t.clone(), font.clone(), col))
+                .collect();
+            let width = galleys.iter().map(|g| g.size().x).fold(0.0f32, f32::max) + 12.0;
+            let height: f32 = galleys.iter().map(|g| g.size().y).sum::<f32>() + 10.0;
+            let mut lx = pos.x + 16.0;
+            let mut ly = pos.y - height - 12.0;
+            if lx + width > vis_right - 4.0 { lx = pos.x - width - 16.0; }
+            if ly < screen.min.y + 6.0 { ly = pos.y + 16.0; }
+            lx = lx.clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
+            ly = ly.clamp(screen.min.y + 6.0, (screen.max.y - height - 6.0).max(screen.min.y + 6.0));
+            for _ in 0..16 {
+                let cand = egui::Rect::from_min_size(
+                    egui::pos2(lx, ly),
+                    egui::vec2(width, height),
+                );
+                if !placed_labels.iter().any(|r| cand.intersects(r.expand(2.0))) {
+                    break;
+                }
+                ly += height + 4.0;
+                if ly + height > screen.max.y - 6.0 {
+                    ly = (pos.y - height - 12.0).clamp(screen.min.y + 6.0, screen.max.y - height - 6.0);
+                    break;
+                }
+            }
+            let rect = egui::Rect::from_min_size(egui::pos2(lx, ly), egui::vec2(width, height));
+            painter.rect_filled(
+                rect,
+                egui::CornerRadius::same(4),
+                egui::Color32::from_rgba_premultiplied(4, 10, 18, 215),
+            );
+            painter.rect_stroke(
+                rect,
+                egui::CornerRadius::same(4),
+                egui::Stroke::new(1.0, col),
+                egui::StrokeKind::Inside,
+            );
+            let mut ty = rect.min.y + 5.0;
+            for (li, g) in galleys.iter().enumerate() {
+                let c = if li == 0 { col } else { TEXT };
+                painter.galley(egui::pos2(rect.min.x + 6.0, ty), (*g).clone(), c);
+                ty += g.size().y + 1.0;
+            }
+            if self.pinned_probe.is_some() {
+                painter.text(
+                    pos + egui::vec2(0.0, -pulse - 12.0),
+                    egui::Align2::CENTER_CENTER,
+                    "PINNED",
+                    egui::FontId::monospace(8.0),
+                    col,
+                );
+            }
+        }
+    }
+
     fn controls(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame) {
         ui.label(
             egui::RichText::new("EVENT HORIZON")
@@ -534,6 +836,41 @@ impl App {
                 );
             });
         ui.add(egui::Slider::new(&mut self.state.eps_s, 0.005..=0.15).text("Adaptive eps"));
+
+        section(ui, "SCI-FI SCAN");
+        ui.horizontal(|ui| {
+            ui.label(
+                egui::RichText::new("SCI-FI LABELS")
+                    .color(ACCENT)
+                    .size(11.0)
+                    .strong(),
+            );
+            sci_toggle(ui, &mut self.state.annotations_enabled);
+            ui.label(
+                egui::RichText::new(if self.state.annotations_enabled { "ON" } else { "OFF" })
+                    .color(if self.state.annotations_enabled { HIGHLIGHT } else { DIM })
+                    .size(11.0)
+                    .strong(),
+            );
+        });
+        ui.label(
+            egui::RichText::new("Hover to scan · Click to pin · A toggles")
+                .color(DIM)
+                .size(9.5),
+        );
+        if self.state.annotations_enabled {
+            egui::ComboBox::from_id_salt("annotation-density")
+                .selected_text(if self.state.annotation_density >= 1 {
+                    "Full labels"
+                } else {
+                    "Essential labels"
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.state.annotation_density, 0, "Essential labels");
+                    ui.selectable_value(&mut self.state.annotation_density, 1, "Full labels");
+                });
+            ui.checkbox(&mut self.state.annotation_timings, "Show timing readouts");
+        }
 
         section(ui, "OBSERVER");
         ui.add(
@@ -677,7 +1014,7 @@ impl App {
         );
     }
 
-    fn telemetry_panel(&self, ui: &mut egui::Ui) {
+    fn telemetry_panel(&mut self, ui: &mut egui::Ui) {
         ui.label(
             egui::RichText::new("TELEMETRY")
                 .color(ACCENT)
@@ -704,7 +1041,98 @@ impl App {
             .color(DIM)
             .size(9.0),
         );
+        if self.state.annotations_enabled {
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("SCI-FI TARGET")
+                    .color(ACCENT)
+                    .size(12.0)
+                    .strong(),
+            );
+            ui.add_space(4.0);
+            if let Some(r) = self.active_probe().cloned() {
+                let col = egui::Color32::from_rgb(r.color[0], r.color[1], r.color[2]);
+                ui.label(
+                    egui::RichText::new(format!("{} {}", r.code, r.title))
+                        .color(col)
+                        .size(11.0)
+                        .strong(),
+                );
+                if self.pinned_probe.is_some() {
+                    ui.label(egui::RichText::new("PINNED — click elsewhere to move").color(DIM).size(9.0));
+                }
+                ui.label(egui::RichText::new(&r.meaning).color(TEXT).size(9.5));
+                ui.add_space(4.0);
+                let mut rows: Vec<(String, String)> = vec![
+                    ("Sector".into(), format!("{} · {:.0}°", r.compass, r.polar_deg)),
+                    ("Shadow radii".into(), format!("{:.2} ρs", r.shadow_q)),
+                    ("Impact b".into(), format!("{:.2} Rs", r.impact_rs)),
+                    ("Local radius".into(), format!("{:.3} Rs", r.local_radius_rs)),
+                    ("Clock dτ/dt".into(), format!("{:.4}", r.clock_rate)),
+                    ("Light time".into(), physics::fmt_time(r.light_travel_s)),
+                    ("Tidal 2 m".into(), physics::fmt_g(r.tidal_g)),
+                ];
+                if let Some(c) = r.coord_period_s {
+                    rows.push(("Orbit T".into(), physics::fmt_time(c)));
+                }
+                if let Some(pr) = r.proper_period_s {
+                    rows.push(("Proper τ".into(), physics::fmt_time(pr)));
+                }
+                if let (Some(rr), Some(az)) = (r.disk_radius_rs, r.disk_azimuth_deg) {
+                    rows.push(("Disk r / φ".into(), format!("{rr:.2} Rs · {az:.0}°")));
+                }
+                for (label, value) in rows {
+                    ui.horizontal(|ui| {
+                        ui.add_sized(
+                            [108.0, 15.0],
+                            egui::Label::new(egui::RichText::new(label).color(DIM).size(10.0)),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(value).color(TEXT).size(10.0));
+                        });
+                    });
+                }
+                if self.pinned_probe.is_some() && ui.button("Clear pin").clicked() {
+                    self.pinned_probe = None;
+                }
+            } else {
+                ui.label(
+                    egui::RichText::new("Hover or click the primary to scan a region.")
+                        .color(DIM)
+                        .size(9.5),
+                );
+            }
+        }
     }
+}
+
+fn sci_toggle(ui: &mut egui::Ui, value: &mut bool) -> egui::Response {
+    let desired = egui::vec2(48.0, 22.0);
+    let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
+    if response.clicked() {
+        *value = !*value;
+    }
+    let painter = ui.painter().clone();
+    let on = *value;
+    let fill = if on {
+        HIGHLIGHT
+    } else {
+        egui::Color32::from_rgb(24, 36, 50)
+    };
+    painter.rect_filled(rect, egui::CornerRadius::same(11), fill);
+    painter.rect_stroke(
+        rect,
+        egui::CornerRadius::same(11),
+        egui::Stroke::new(1.0, BORDER),
+        egui::StrokeKind::Inside,
+    );
+    let kx = if on { rect.right() - 12.0 } else { rect.left() + 12.0 };
+    painter.circle_filled(
+        egui::pos2(kx, rect.center().y),
+        8.0,
+        if on { egui::Color32::from_rgb(4, 10, 18) } else { TEXT },
+    );
+    response
 }
 
 fn section(ui: &mut egui::Ui, text: &str) {
@@ -771,11 +1199,13 @@ impl eframe::App for App {
         }
 
         // --- input -------------------------------------------------------
-        let (delta, scroll, primary_down) = ctx.input(|i| {
+        let (delta, scroll, primary_down, pointer_pos, pointer_clicked) = ctx.input(|i| {
             (
                 i.pointer.delta(),
                 i.smooth_scroll_delta.y,
                 i.pointer.primary_down(),
+                i.pointer.latest_pos(),
+                i.pointer.button_clicked(egui::PointerButton::Primary),
             )
         });
         if primary_down && (delta.x.abs() > 0.0 || delta.y.abs() > 0.0) {
@@ -794,6 +1224,9 @@ impl eframe::App for App {
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::O)) {
             self.state.auto_orbit = !self.state.auto_orbit;
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::A)) {
+            self.state.annotations_enabled = !self.state.annotations_enabled;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::H)) {
             self.show_hud = !self.show_hud;
@@ -849,6 +1282,7 @@ impl eframe::App for App {
 
         let black = self.state.observer == ObserverMode::FreeFall && self.state.dist < 0.97;
         let params = self.state.params(w, h, self.phase);
+        self.update_probes(&params, screen, pointer_pos, pointer_clicked, primary_down, over_hud);
 
         // --- GPU / CPU image ---------------------------------------------
         let mut drawn = false;
@@ -1007,12 +1441,16 @@ impl eframe::App for App {
                 .show(&ctx, |ui| {
                     ui.label(
                         egui::RichText::new(
-                            "drag: orbit · wheel/pinch: distance · space: pause time · O: toggle orbit · H: hide HUD",
+                            "drag: orbit · wheel/pinch: distance · space: pause time · O: toggle orbit · A: sci-fi labels · H: hide HUD",
                         )
                         .color(DIM)
                         .size(10.0),
                     );
                 });
+        }
+
+        if self.state.annotations_enabled {
+            self.draw_annotations(&ctx, screen, &params);
         }
 
         // --- telemetry / governor ---------------------------------------

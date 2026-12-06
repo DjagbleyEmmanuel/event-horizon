@@ -77,6 +77,9 @@ pub fn load(state: &mut AppState) {
             "auto_zoom" => f!(auto_zoom),
             "integrator_kerr" => f!(integrator_kerr),
             "cpu_kerr" => f!(cpu_kerr),
+            "annotations_enabled" => f!(annotations_enabled),
+            "annotation_density" => f!(annotation_density),
+            "annotation_timings" => f!(annotation_timings),
             "rk_order" => f!(rk_order),
             "ssaa" => f!(ssaa),
             "view" => f!(view),
@@ -107,13 +110,13 @@ pub fn save(s: &AppState) {
          yaw={}\npitch={}\ntier={}\nintegrator_kerr={}\nrk_order={}\neps_s={}\nring_quality={}\n\
          ring_boost={}\nssaa={}\nview={}\nt_sim={}\ntime_rate={}\npaused={}\nturb_sigma={}\n\
          turb_corr={}\nflare_rate={}\nflare_brightness={}\nseed={}\nlensing={}\ndisk={}\nstars={}\n\
-         auto_orbit={}\ncpu_kerr={}\nhotspot={}\naces={}\nauto_quality={}\nauto_zoom={}\nobserver={}\n",
+         auto_orbit={}\ncpu_kerr={}\nannotations_enabled={}\nannotation_density={}\nannotation_timings={}\nhotspot={}\naces={}\nauto_quality={}\nauto_zoom={}\nobserver={}\n",
         s.dist, s.log_mass, s.fov, s.spin, s.temp, s.thick, s.jet, s.brightness,
         s.doppler, s.rotation, s.exposure, s.bloom, s.render_scale, s.fps_cap, s.steps,
         s.yaw, s.pitch, s.tier, s.integrator_kerr, s.rk_order, s.eps_s, s.ring_quality,
         s.ring_boost, s.ssaa, s.view, s.t_sim, s.time_rate, s.paused, s.turb_sigma,
         s.turb_corr, s.flare_rate, s.flare_brightness, s.seed, s.lensing, s.disk, s.stars,
-        s.auto_orbit, s.cpu_kerr, s.hotspot, s.aces, s.auto_quality, s.auto_zoom, observer,
+        s.auto_orbit, s.cpu_kerr, s.annotations_enabled, s.annotation_density, s.annotation_timings, s.hotspot, s.aces, s.auto_quality, s.auto_zoom, observer,
     );
     let _ = std::fs::write(path(), text);
 }

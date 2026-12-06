@@ -48,6 +48,9 @@ pub struct RenderParams {
     pub flare_brightness: f32,
     pub seed: u64,
     pub test_flat_disk: bool,
+    pub annotations_enabled: bool,
+    pub annotation_density: u32,
+    pub annotation_timings: bool,
 }
 
 impl RenderParams {

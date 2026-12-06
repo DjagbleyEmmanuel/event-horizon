@@ -94,6 +94,17 @@ compensates the field of view when zooming past ~14 Rs so the hole never disappe
 
 See `REPORT-v2.md` for measured before/after numbers.
 
+### Sci-fi labels (new)
+
+Turn on **SCI-FI LABELS** in the left panel (or press `A`). Projected labels then track the
+shadow corners, photon ring, ISCO, approaching/receding disk gas, outer disk and jet poles in
+real time, with live timing readouts for each point (coordinate period, proper period, clock
+rate, light-travel time and tidal field). Hover the primary to scan any region; click to pin
+the target and read its full explanation in the right-hand **SCI-FI TARGET** card. Density can
+be **Essential** or **Full** (adds diagonal shadow corners and outer-disk points); timings can
+be hidden from the canvas labels while remaining in the target card. The switch and density
+persist in the settings file. Screenshot: `screenshots/rust-v2-scifi-labels.png`.
+
 ## Controls
 
 | Input | Action |
@@ -102,6 +113,7 @@ See `REPORT-v2.md` for measured before/after numbers.
 | Wheel / pinch | distance × exp(delta·0.0012), clamped 1.3–60 Rs |
 | Space | toggle auto orbit |
 | H | hide/show the whole HUD |
+| A | toggle sci-fi labels |
 
 Left panel: mass presets (Sgr A\* 6.63, M87\* 9.81, Cyg X-1 1.32), Plunge, Reset,
 CPU/GPU mode, sliders for distance, mass, FOV, spin, disk temperature/thickness/jet/

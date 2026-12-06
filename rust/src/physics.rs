@@ -7,6 +7,9 @@ pub const ISCO_PERIOD_FACTOR: f64 = 4.548e-4;
 pub const HAWKING_FACTOR: f64 = 6.17e-8;
 pub const TIDAL_FACTOR: f64 = 8.988e16;
 pub const G0: f64 = 9.81;
+pub const C_KM_S: f64 = 299792.458;
+/// Geometric time mass unit (GM/c^3) for one solar mass, in seconds.
+pub const M_TIME_PER_SOLAR_S: f64 = 4.925490947e-6;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ObserverMode {
@@ -47,6 +50,55 @@ pub fn clock_rate(obs: ObserverMode, r: f64) -> f64 {
         ObserverMode::Orbiting => (1.0 - 1.5 / r).max(0.0).sqrt(),
         ObserverMode::FreeFall => (1.0 - 1.0 / r).max(0.0),
     }
+}
+
+/// Schwarzschild critical impact parameter in Rs units: 3√3 M = (3√3/2) Rs.
+pub fn critical_impact_rs() -> f64 {
+    3.0 * 3.0f64.sqrt() / 2.0
+}
+
+/// Equatorial circular photon-orbit radius in Rs units.
+/// `r_ph = 2M [1 + cos((2/3) arccos(∓a/M))]`, with the upper sign for prograde orbits.
+pub fn photon_orbit_rs(a: f64, prograde: bool) -> f64 {
+    let a = a.clamp(0.0, 0.998);
+    let arg = if prograde { -a } else { a };
+    (1.0 + ((2.0 / 3.0) * arg.acos()).cos()) // in M units (2M factor / 2 for Rs is already below)
+}
+
+/// Circular equatorial orbit timing at radius `r_rs` (Rs units).
+/// Returns `(coordinate period s, proper period s, dτ/dt)` for a prograde circular geodesic,
+/// or `None` where no timelike circular orbit exists (e.g. inside the photon orbit).
+pub fn circular_orbit_timing_rs(r_rs: f64, a: f64, log10_mass: f64) -> Option<(f64, f64, f64)> {
+    let a = a.clamp(0.0, 0.998);
+    let r = 2.0 * r_rs; // M units
+    if !(r > 0.0) || !r.is_finite() {
+        return None;
+    }
+    let omega = 1.0 / (r.powf(1.5) + a);
+    // g(∂t + Ω∂φ, ∂t + Ω∂φ) on the Kerr equator (Boyer–Lindquist).
+    let gv = -(1.0 - 2.0 / r) - 4.0 * a * omega / r
+        + omega * omega * (r * r + a * a + 2.0 * a * a / r);
+    if gv >= 0.0 {
+        return None;
+    }
+    let u_t = 1.0 / (-gv).sqrt();
+    let coord_m = 2.0 * std::f64::consts::PI / omega;
+    let sec_per_m = M_TIME_PER_SOLAR_S * 10f64.powf(log10_mass);
+    let coord_s = coord_m * sec_per_m;
+    Some((coord_s, coord_s / u_t, 1.0 / u_t))
+}
+
+/// Coordinate period of an equatorial photon orbit in seconds.
+pub fn photon_orbit_period_s(a: f64, prograde: bool, log10_mass: f64) -> f64 {
+    let a = a.clamp(0.0, 0.998);
+    let r_ph_m = 2.0 * photon_orbit_rs(a, prograde);
+    let coord_m = 2.0 * std::f64::consts::PI * (r_ph_m.powf(1.5) + a);
+    coord_m * M_TIME_PER_SOLAR_S * 10f64.powf(log10_mass)
+}
+
+/// Light-travel time across `distance_rs` Schwarzschild radii at the given mass.
+pub fn light_travel_s(distance_rs: f64, log10_mass: f64) -> f64 {
+    distance_rs * schwarzschild_km(log10_mass) / C_KM_S
 }
 
 /// Observer beta vector in the static frame, given camera position.
@@ -203,6 +255,21 @@ mod tests {
             1e-3
         ));
         assert!(close(clock_rate(ObserverMode::FreeFall, 4.0), 0.75, 1e-3));
+    }
+
+    #[test]
+    fn test_annotation_timing_helpers() {
+        assert!(close(critical_impact_rs(), 2.598076211353316, 1e-12));
+        assert!(close(photon_orbit_rs(0.0, true), 1.5, 1e-12));
+        assert!(close(photon_orbit_rs(0.0, false), 1.5, 1e-12));
+        assert!(photon_orbit_rs(0.998, true) < photon_orbit_rs(0.998, false));
+
+        let (coord, proper, rate) = circular_orbit_timing_rs(3.0, 0.0, 0.0).unwrap();
+        assert!(close(coord, 4.548e-4, 4.548e-4 * 0.01), "coord={coord}");
+        assert!(close(rate, 0.70710678, 1e-6), "rate={rate}");
+        assert!(proper < coord);
+        assert!(circular_orbit_timing_rs(1.5, 0.0, 0.0).is_none());
+        assert!(light_travel_s(14.0, 6.63) > 500.0);
     }
 
     #[test]
