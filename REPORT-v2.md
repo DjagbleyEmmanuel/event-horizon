@@ -195,3 +195,18 @@ inward, photon outward escapes / inward captured, EHT coverage sane); live scree
 race insets, tour at Photon Sphere and the interceptor already ESCAPED; CPU smoke passes.
 `--spawn-demo` / `--photon-demo` flags spawn/fire for demos. Screenshot:
 `screenshots/rust-v2-sandbox-race.png`. Rust-app feature; Python/C++ overlays pending.
+
+## Live craft telemetry, binary theatre, inclined orbits, conflict audit (2026-12-06)
+
+- Tracked-object card + canvas second-line readouts: speed, radial/tangential velocity,
+  escape margin, Kepler period, hull-temperature model, thrust g, fuel/Δv, altitude, age.
+  Near-hole craft visually stretch (spaghettification) as r → horizon.
+- Spawn inclination 0–180° (polar/retrograde orbits), deep-field landmark nodes when zoomed out.
+- Binary theatre: companion on a Peters-inspiral orbit (da/dt = -25.6/a³, equal masses),
+  included in object gravity, GW strain plot with ringdown decay, merger flash ring.
+  Overlay is labelled approximate (single-hole ray tracer).
+- Conflict audit: manual thrust gated off-panel, spawn-click precedence over pinning,
+  photon-tool drag precedence documented, viewpoint bookmarks, KEYS & PRECEDENCE header.
+- Telemetry fixes: GPU adapter name shortened/truncated (no more overlap), active-flare
+  count now uses the real schedule (was an unbounded product), long values ellipsised.
+Verified: cargo test includes inclined-spawn and companion-deflection tests.

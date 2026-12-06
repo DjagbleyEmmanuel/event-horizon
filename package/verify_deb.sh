@@ -3,7 +3,7 @@
 set -euo pipefail
 PKG_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$PKG_DIR/.." && pwd)"
-DEB="$PKG_DIR/event-horizon_1.0.6_amd64.deb"
+DEB="$PKG_DIR/event-horizon_1.0.7_amd64.deb"
 STAGE="$PKG_DIR/staging"
 DEST="$STAGE/opt/event-horizon"
 

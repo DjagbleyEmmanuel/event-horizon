@@ -70,7 +70,7 @@ NuGet cache, docs, shared specs and screenshots:
 ```bash
 /media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
 /media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
-sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.6_amd64.deb
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.7_amd64.deb
 ```
 
 It installs a desktop-menu entry named **Event Horizon** (with a procedural icon in
@@ -131,6 +131,18 @@ narration cards; Prev/Next/Stop live in the SCI-FI SCAN panel. Screenshot:
 - **Observer race**: split insets render the other two observer modes with their dτ/dt clocks.
 - **EHT Observatory**: uv-coverage plot, baseline/beam stats and a schematic reconstruction
   (labelled as not sampled from the frame).
+
+### Live object telemetry, binary theatre, inclined spawns
+
+Selected craft show live sci-fi telemetry (velocity, radial/tangential components, escape
+margin, Kepler period, hull temperature estimate, thrust, fuel/Δv) both on-canvas and in the
+right-hand **TRACKED OBJECT** card; craft near the hole stretch (spaghettification) and their
+labels redshift. Spawns can be inclined (0–180°, retrograde included) so orbits are no longer
+confined to the disk plane. **Binary companion (theatre)** adds an orbiting second hole whose
+gravity also pulls spawned objects, with Peters inspiral, a GW strain plot, merger flash and
+ringdown — the overlay is labelled approximate; the ray tracer remains single-hole. Viewpoint
+buttons and a KEYS & PRECEDENCE help header are in the panels; manual thrust keys only act
+off-panel, and click-to-spawn takes precedence over pinning.
 
 ## Controls
 

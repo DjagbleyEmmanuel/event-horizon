@@ -140,6 +140,7 @@ pub enum NodeKind {
     DiskOuter,
     Jet,
     Ergosphere,
+    DeepField,
 }
 
 #[derive(Clone, Debug)]
@@ -321,6 +322,25 @@ pub fn build_nodes(p: &RenderParams, density: u32) -> Vec<AnnotationNode> {
         }
     }
 
+    if full {
+        for (code, pt, title) in [
+            ("QSO-01", [-26.0, 12.0, -18.0], "QUASAR LANDMARK"),
+            ("GAL-01", [30.0, -6.0, -22.0], "GALAXY LANDMARK"),
+            ("CLU-01", [8.0, 20.0, 28.0], "STAR CLUSTER LANDMARK"),
+        ] {
+            nodes.push(AnnotationNode {
+                code: code.into(),
+                title: title.into(),
+                detail: "Schematic distant landmark for orientation when zoomed out.".into(),
+                kind: NodeKind::DeepField,
+                point: pt,
+                radius_rs: None,
+                photon_prograde: None,
+                color: [140, 170, 220],
+            });
+        }
+    }
+
     if p.jet > 0.01 {
         for (sign, code) in [(1.0, "JET-N"), (-1.0, "JET-S")] {
             nodes.push(AnnotationNode {
@@ -384,6 +404,7 @@ pub fn timing_line(node: &AnnotationNode, log_mass: f64, spin: f64) -> String {
         NodeKind::ShadowCorner => "capture / escape separatrix".into(),
         NodeKind::Jet => "z=±9 Rs · outflow model".into(),
         NodeKind::Ergosphere => "static limit · inside: co-rotation forced".into(),
+        NodeKind::DeepField => "background landmark".into(),
         _ => {
             let r = node.radius_rs.unwrap_or(1.5);
             match physics::circular_orbit_timing_rs(r, spin, log_mass) {

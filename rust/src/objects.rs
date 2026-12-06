@@ -176,15 +176,28 @@ pub struct SpaceObject {
 }
 
 impl SpaceObject {
-    pub fn new(id: u64, kind: ObjKind, mode: ObjMode, spawn_rs: [f64; 3]) -> Self {
+    pub fn new(
+        id: u64,
+        kind: ObjKind,
+        mode: ObjMode,
+        spawn_rs: [f64; 3],
+        inclination_deg: f64,
+    ) -> Self {
         let pos = kerr::app_to_kerr(spawn_rs).arr();
         let r = norm(pos).max(1e-9);
-        let rcyl = (pos[0] * pos[0] + pos[1] * pos[1]).sqrt();
-        let tangent: V3 = if rcyl > 1e-9 {
-            [-pos[1] / rcyl, pos[0] / rcyl, 0.0]
+        // Orbital-plane normal: spin axis (Kerr +Z) tilted by the spawn inclination.
+        let inc = inclination_deg.to_radians();
+        let normal: V3 = [0.0, -inc.sin(), inc.cos()];
+        let mut tangent = [
+            normal[1] * pos[2] - normal[2] * pos[1],
+            normal[2] * pos[0] - normal[0] * pos[2],
+            normal[0] * pos[1] - normal[1] * pos[0],
+        ];
+        if norm(tangent) < 1e-9 {
+            tangent = [1.0, 0.0, 0.0];
         } else {
-            [1.0, 0.0, 0.0]
-        };
+            tangent = normalize(tangent);
+        }
         let speed = (1.0 / r).sqrt() * spec(kind).init_factor;
         Self {
             id,
@@ -213,6 +226,45 @@ impl SpaceObject {
     }
     pub fn radius_m(&self) -> f64 {
         norm(self.pos)
+    }
+    pub fn radial_velocity_c(&self) -> f64 {
+        let r = self.radius_m().max(1e-9);
+        dot(self.vel, mul(self.pos, 1.0 / r))
+    }
+    pub fn tangential_velocity_c(&self) -> f64 {
+        let rv = self.radial_velocity_c();
+        (dot(self.vel, self.vel) - rv * rv).max(0.0).sqrt()
+    }
+    pub fn escape_velocity_c(&self) -> f64 {
+        (2.0 / self.radius_m().max(1e-9)).sqrt().min(0.999)
+    }
+    /// Kepler coordinate period (seconds at the given mass) if bound, else None.
+    pub fn orbital_period_s(&self, log_mass: f64) -> Option<f64> {
+        let r = self.radius_m();
+        let energy = 0.5 * dot(self.vel, self.vel) - 1.0 / r;
+        if energy >= 0.0 {
+            return None;
+        }
+        let a = -1.0 / (2.0 * energy);
+        let t_m = 2.0 * std::f64::consts::PI * a.powf(1.5);
+        Some(t_m * crate::physics::M_TIME_PER_SOLAR_S * 10f64.powf(log_mass))
+    }
+    /// Illustrative hull temperature (K): disk radiation bath + ram/friction heating.
+    /// Explicitly a model estimate, not a transport solution.
+    pub fn hull_temp_k(&self, spin: f64, disk_temp_k: f64) -> f64 {
+        let r_rs = (self.radius_m() / 2.0).max(0.05);
+        let risco_rs = (kerr::isco_m(spin) / 2.0).max(0.05);
+        let tm = (risco_rs / r_rs).powf(0.75)
+            * (1.0 - (risco_rs / r_rs).min(1.0).sqrt() + 0.03).powf(0.25)
+            * 2.05;
+        let local = disk_temp_k * tm * (1.0 - 1.0 / r_rs).max(0.03).sqrt();
+        let speed2 = dot(self.vel, self.vel);
+        90.0 + 0.12 * local + 2500.0 * speed2 * (2.0 / r_rs)
+    }
+    pub fn thrust_g(&self, log_mass: f64) -> f64 {
+        let a = norm(self.last_accel);
+        let t_sec = crate::physics::M_TIME_PER_SOLAR_S * 10f64.powf(log_mass);
+        a * crate::physics::C_KM_S * 1000.0 / t_sec.max(1e-9) / 9.81
     }
     pub fn pos_rs(&self) -> [f64; 3] {
         kerr::kerr_to_app(KVec3(self.pos[0], self.pos[1], self.pos[2]))
@@ -260,7 +312,14 @@ impl SpaceObject {
         clamp_mag(mul(sub(vdes, vel), sp.gain), sp.max_accel)
     }
 
-    pub fn step(&mut self, dt_m: f64, spin: f64, manual_dir: V3, manual_strength: f64) {
+    pub fn step(
+        &mut self,
+        dt_m: f64,
+        spin: f64,
+        manual_dir: V3,
+        manual_strength: f64,
+        companions: &[[f64; 3]],
+    ) {
         if self.lost || self.escaped || dt_m <= 0.0 {
             return;
         }
@@ -287,7 +346,12 @@ impl SpaceObject {
         for _ in 0..n {
             let deriv = |pos: V3, vel: V3| -> (V3, V3) {
                 let r = norm(pos).max(1e-9);
-                let g = mul(pos, -1.0 / (r * r * r));
+                let mut g = mul(pos, -1.0 / (r * r * r));
+                for c in companions {
+                    let d = sub(pos, *c);
+                    let dc = norm(d).max(1e-9);
+                    g = sub(g, mul(d, 1.0 / (dc * dc * dc)));
+                }
                 (vel, add(g, thrust))
             };
             let (k1x, k1v) = deriv(self.pos, self.vel);
@@ -430,9 +494,9 @@ mod tests {
 
     #[test]
     fn auto_interceptor_escapes_from_6rs() {
-        let mut o = SpaceObject::new(1, ObjKind::Interceptor, ObjMode::Auto, [6.0, 0.0, 0.0]);
+        let mut o = SpaceObject::new(1, ObjKind::Interceptor, ObjMode::Auto, [6.0, 0.0, 0.0], 0.0);
         for _ in 0..2000 {
-            o.step(2.0, 0.6, [0.0, 0.0, 0.0], 0.0);
+            o.step(2.0, 0.6, [0.0, 0.0, 0.0], 0.0, &[]);
             if o.escaped || o.lost {
                 break;
             }
@@ -442,10 +506,10 @@ mod tests {
 
     #[test]
     fn ballistic_asteroid_falls_inward() {
-        let mut o = SpaceObject::new(2, ObjKind::Asteroid, ObjMode::Ballistic, [6.0, 0.0, 0.0]);
+        let mut o = SpaceObject::new(2, ObjKind::Asteroid, ObjMode::Ballistic, [6.0, 0.0, 0.0], 0.0);
         let r0 = o.radius_m();
         for _ in 0..200 {
-            o.step(2.0, 0.6, [0.0, 0.0, 0.0], 0.0);
+            o.step(2.0, 0.6, [0.0, 0.0, 0.0], 0.0, &[]);
         }
         assert!(o.radius_m() < r0);
     }
@@ -470,4 +534,29 @@ mod tests {
         }
         assert_eq!(hin.outcome, PhotonOutcome::Captured);
     }
+    #[test]
+    fn inclined_spawn_has_polar_velocity() {
+        let o = SpaceObject::new(3, ObjKind::Drone, ObjMode::Ballistic, [6.0, 0.0, 0.0], 90.0);
+        // Kerr coords: spawn app [6,0,0] -> M [12,0,0]; polar orbit velocity is along ±Z.
+        assert!(o.vel[2].abs() > 0.1, "vel={:?}", o.vel);
+        assert!(o.vel[1].abs() < 1e-9);
+        let t = o.hull_temp_k(0.6, 6500.0);
+        assert!(t > 90.0 && t.is_finite());
+        assert!(o.orbital_period_s(6.63).is_some());
+    }
+
+    #[test]
+    fn companion_gravity_deflects() {
+        let mut a = SpaceObject::new(4, ObjKind::Asteroid, ObjMode::Ballistic, [10.0, 0.0, 0.0], 0.0);
+        let mut b = a.clone();
+        let v0 = a.vel;
+        for _ in 0..50 {
+            a.step(1.0, 0.0, [0.0, 0.0, 0.0], 0.0, &[]);
+            b.step(1.0, 0.0, [0.0, 0.0, 0.0], 0.0, &[[8.0, 0.0, 6.0]]);
+        }
+        let dv = norm(sub(b.vel, a.vel));
+        assert!(dv > 1e-4, "companion deflection too small: {dv}");
+        let _ = v0;
+    }
+
 }

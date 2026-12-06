@@ -77,6 +77,9 @@ pub struct AppState {
     pub spawn_kind: u32,
     pub spawn_mode: u32,
     pub spawn_dist: f32,
+    pub spawn_inclination_deg: f32,
+    pub binary_mode: bool,
+    pub binary_sep_rs: f32,
 }
 
 impl Default for AppState {
@@ -140,6 +143,9 @@ impl Default for AppState {
             spawn_kind: 0,
             spawn_mode: 0,
             spawn_dist: 6.0,
+            spawn_inclination_deg: 0.0,
+            binary_mode: false,
+            binary_sep_rs: 8.0,
         }
     }
 }
@@ -306,6 +312,10 @@ pub struct App {
     photon_aim: Option<(egui::Pos2, egui::Pos2)>,
     manual_buttons: [bool; 6],
     race_tex: [Option<egui::TextureHandle>; 2],
+    binary_phase: f64,
+    binary_merged: bool,
+    binary_merge_age: f32,
+    gw_samples: Vec<f64>,
 }
 
 impl App {
@@ -327,7 +337,16 @@ impl App {
             // skip GPU pipeline creation entirely
         } else if let Some(rs) = &cc.wgpu_render_state {
             let info = rs.adapter.get_info();
-            adapter_name = format!("{} ({:?})", info.name, info.backend);
+            {
+                let mut an = format!("{} ({:?})", info.name, info.backend);
+                if let Some(idx) = an.find(" (") {
+                    an.truncate(idx);
+                }
+                if an.chars().count() > 26 {
+                    an = an.chars().take(25).collect::<String>() + "…";
+                }
+                adapter_name = an;
+            }
             match GpuRenderer::new(
                 rs.device.clone(),
                 rs.queue.clone(),
@@ -388,6 +407,10 @@ impl App {
             photon_aim: None,
             manual_buttons: [false; 6],
             race_tex: [None, None],
+            binary_phase: 0.0,
+            binary_merged: false,
+            binary_merge_age: 0.0,
+            gw_samples: Vec::new(),
             force_cpu,
         };
         settings::load(&mut app.state);
@@ -525,12 +548,13 @@ impl App {
             ),
             color: TEXT,
         });
+        let flare_count = {
+            let tmp = self.state.params(1, 1, self.phase);
+            crate::kerr_cpu::make_flares(&tmp).len()
+        };
         rows.push(TelRow {
             label: "Active flares".into(),
-            value: format!(
-                "{}",
-                (self.state.flare_rate * self.state.t_sim as f32 / 100.0).floor() as i32
-            ),
+            value: format!("{flare_count}"),
             color: TEXT,
         });
         rows.push(TelRow {
@@ -682,7 +706,13 @@ impl App {
         };
         let id = self.next_obj_id;
         self.next_obj_id += 1;
-        self.objects.push(SpaceObject::new(id, kind, mode, point_rs));
+        self.objects.push(SpaceObject::new(
+            id,
+            kind,
+            mode,
+            point_rs,
+            self.state.spawn_inclination_deg as f64,
+        ));
         self.selected_obj = Some(id);
         if self.objects.len() > 24 {
             if let Some(pos) = self.objects.iter().position(|o| o.lost || o.escaped) {
@@ -709,19 +739,65 @@ impl App {
         self.objects.iter().find(|o| Some(o.id) == self.selected_obj)
     }
 
+    fn companion_pos_rs(&self) -> [f64; 3] {
+        let sep = self.state.binary_sep_rs as f64;
+        [
+            sep * self.binary_phase.cos(),
+            0.0,
+            sep * self.binary_phase.sin(),
+        ]
+    }
+
+    fn update_binary(&mut self, dt: f32, dt_m: f64) {
+        if !self.state.binary_mode {
+            return;
+        }
+        if !self.binary_merged && dt_m > 0.0 {
+            let sep_m = (2.0 * self.state.binary_sep_rs as f64).max(3.2);
+            let omega = (2.0 / sep_m.powi(3)).sqrt();
+            self.binary_phase += omega * dt_m;
+            // Peters inspiral for equal masses, Mtot = 2 (geo units): da/dt = -25.6 / a^3.
+            let sep_new = sep_m - 25.6 / sep_m.powi(3) * dt_m;
+            if sep_new < 3.2 {
+                self.binary_merged = true;
+                self.binary_merge_age = 0.0;
+                self.state.binary_sep_rs = 1.6;
+            } else {
+                self.state.binary_sep_rs = (sep_new / 2.0) as f32;
+            }
+        }
+        if self.binary_merged {
+            self.binary_merge_age += dt;
+        }
+        let sep_m = (2.0 * self.state.binary_sep_rs as f64).max(3.2);
+        let mut h = (0.8 / sep_m) * (2.0 * self.binary_phase).cos();
+        if self.binary_merged {
+            h *= (-(self.binary_merge_age as f64) * 1.5).exp();
+        }
+        self.gw_samples.push(h);
+        if self.gw_samples.len() > 120 {
+            self.gw_samples.remove(0);
+        }
+    }
+
     fn update_objects(&mut self, dt_m: f64, manual_dir_kerr: [f64; 3], manual_strength: f64) {
         if dt_m <= 0.0 {
             return;
         }
         let spin = self.state.spin as f64;
         let sel = self.selected_obj;
+        let companions: Vec<[f64; 3]> = if self.state.binary_mode && !self.binary_merged {
+            vec![crate::kerr::app_to_kerr(self.companion_pos_rs()).arr()]
+        } else {
+            Vec::new()
+        };
         for obj in &mut self.objects {
             let (d, s) = if Some(obj.id) == sel {
                 (manual_dir_kerr, manual_strength)
             } else {
                 ([0.0, 0.0, 0.0], 0.0)
             };
-            obj.step(dt_m, spin, d, s);
+            obj.step(dt_m, spin, d, s, &companions);
         }
     }
 
@@ -822,7 +898,7 @@ impl App {
         };
         let basis = crate::annotations::CameraBasis::from_params(params);
         let reading = crate::annotations::classify_probe(params, &basis, arr, [pos.x, pos.y]);
-        if clicked {
+        if clicked && !self.state.spawn_tool {
             if self.survey_pins.len() >= 2 {
                 self.survey_pins.remove(0);
             }
@@ -1232,6 +1308,63 @@ impl App {
 
         } // end show_labels
 
+        // Binary companion overlay (theatre approximation; ray tracer stays single-hole).
+        if self.state.binary_mode {
+            if !self.binary_merged {
+                if let Some(sp) = basis.project(arr, self.companion_pos_rs()) {
+                    let anchor = egui::pos2(sp[0], sp[1]);
+                    if anchor.x >= vis_left
+                        && anchor.x <= vis_right
+                        && anchor.y >= screen.min.y
+                        && anchor.y <= screen.max.y
+                    {
+                        let cam_dist = norm3(basis.pos);
+                        let comp_dist = norm3(sub3(self.companion_pos_rs(), basis.pos)).max(1.0);
+                        let persp = (cam_dist / comp_dist).clamp(0.6, 1.6) as f32;
+                        let rr = (basis.shadow_radius_px(arr) as f32 * 0.6 * persp).max(6.0);
+                        let ocol = egui::Color32::from_rgb(255, 150, 80);
+                        painter.circle_filled(
+                            anchor,
+                            rr,
+                            egui::Color32::from_rgba_unmultiplied(2, 3, 8, 150),
+                        );
+                        painter.circle_stroke(
+                            anchor,
+                            rr,
+                            egui::Stroke::new(1.5, ocol),
+                        );
+                        painter.text(
+                            anchor + egui::vec2(rr * 0.75, -rr * 0.75),
+                            egui::Align2::LEFT_CENTER,
+                            format!("BH-2 · {:.1} Rs", self.state.binary_sep_rs),
+                            egui::FontId::monospace(9.5),
+                            ocol,
+                        );
+                    }
+                }
+            } else {
+                let rr = 24.0 + self.binary_merge_age * 140.0;
+                let alpha = (220.0 * (1.0 - self.binary_merge_age / 1.2)).clamp(0.0, 220.0) as u8;
+                if alpha > 0 {
+                    painter.circle_stroke(
+                        center,
+                        rr,
+                        egui::Stroke::new(
+                            2.0,
+                            egui::Color32::from_rgba_unmultiplied(255, 170, 90, alpha),
+                        ),
+                    );
+                    painter.text(
+                        center + egui::vec2(34.0, -30.0),
+                        egui::Align2::LEFT_CENTER,
+                        "MERGED · BH-2",
+                        egui::FontId::monospace(9.5),
+                        egui::Color32::from_rgba_unmultiplied(255, 170, 90, alpha),
+                    );
+                }
+            }
+        }
+
         // Photon aim preview + trails.
         if let Some((a, b)) = self.photon_aim {
             let col = egui::Color32::from_rgb(84, 224, 255);
@@ -1382,6 +1515,20 @@ impl App {
                 }
             }
             painter.circle_filled(anchor, 1.8, col);
+            {
+                let r_rs = obj.radius_m() / 2.0;
+                if r_rs < 3.0 && !obj.lost {
+                    let radial = {
+                        let d = anchor - center;
+                        if d.length() > 1.0 { d.normalized() } else { dir2 }
+                    };
+                    let len = (10.0 + (3.0 - r_rs as f32) * 10.0).clamp(10.0, 42.0);
+                    painter.line_segment(
+                        [anchor - radial * (len * 0.5), anchor + radial * (len * 0.5)],
+                        egui::Stroke::new(2.0, col),
+                    );
+                }
+            }
             if obj.thrusting {
                 let acc = obj.accel_app_dir();
                 let tip3 = [base[0] + acc[0] * 0.3, base[1] + acc[1] * 0.3, base[2] + acc[2] * 0.3];
@@ -1431,6 +1578,17 @@ impl App {
                     ""
                 }
             );
+            let label = if Some(obj.id) == self.selected_obj || obj.lost || obj.escaped {
+                let dv_total = crate::objects::spec(obj.kind).dv.max(1e-9);
+                format!(
+                    "{label}\nv {:.2}c · F {:.0}% · T {:.0}K",
+                    obj.speed_c(),
+                    obj.fuel_dv / dv_total * 100.0,
+                    obj.hull_temp_k(params.spin as f64, params.temp as f64)
+                )
+            } else {
+                label
+            };
             painter.text(
                 anchor + egui::vec2(11.0, -10.0),
                 egui::Align2::LEFT_CENTER,
@@ -1746,6 +1904,23 @@ impl App {
                 .logarithmic(true)
                 .text("Spawn distance (Rs)"),
         );
+        ui.add(
+            egui::Slider::new(&mut self.state.spawn_inclination_deg, 0.0..=180.0)
+                .text("Spawn inclination°"),
+        );
+        ui.checkbox(&mut self.state.binary_mode, "Binary companion (theatre)");
+        ui.add(
+            egui::Slider::new(&mut self.state.binary_sep_rs, 3.0..=20.0)
+                .logarithmic(true)
+                .text("Binary separation (Rs)"),
+        );
+        if ui.button("Reset binary").clicked() {
+            self.binary_phase = 0.0;
+            self.binary_merged = false;
+            self.binary_merge_age = 0.0;
+            self.gw_samples.clear();
+            self.state.binary_sep_rs = 8.0;
+        }
         if ui.button("Spawn object").clicked() {
             self.spawn_at_disk();
         }
@@ -1772,7 +1947,7 @@ impl App {
                 if let Some(obj) = self.objects.iter().find(|o| o.id == sel).cloned() {
                     ui.label(
                         egui::RichText::new(format!(
-                            "{} · {} · {:.2}c · {} Rs · fuel {:.0}%",
+                            "{} · {} · {:.2}c · {:.2} Rs · fuel {:.0}%",
                             obj.code(),
                             obj.status(),
                             obj.speed_c(),
@@ -1847,6 +2022,19 @@ impl App {
             self.state.roll = 0.0;
             self.state.cam_target = [0.0, 0.0, 0.0];
         }
+        ui.horizontal_wrapped(|ui| {
+            for (label, yaw, pitch, dist) in [
+                ("Overview", 0.6f32, 0.16f32, 14.0f32),
+                ("Polar", 0.6, 1.3, 12.0),
+                ("Edge-on", 0.6, 0.05, 8.0),
+                ("Close", 0.6, 0.3, 4.5),
+                ("Far", 2.2, 0.3, 35.0),
+            ] {
+                if ui.button(label).clicked() {
+                    self.start_cam_anim(CamPose { yaw, pitch, dist });
+                }
+            }
+        });
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Observer").color(DIM).size(11.0));
             egui::ComboBox::from_id_salt("observer-mode")
@@ -1982,6 +2170,20 @@ impl App {
             .color(DIM)
             .size(9.5),
         );
+        egui::CollapsingHeader::new("KEYS & PRECEDENCE")
+            .show(ui, |ui| {
+                for line in [
+                    "drag: orbit · wheel: zoom · Shift+drag: pan · Ctrl/right-drag: roll",
+                    "photon tool ON: drag aims (overrides orbit) · release fires",
+                    "spawn tool ON: click spawns (takes precedence over pin)",
+                    "click: pin surveyor · double-click / F: fly to pin",
+                    "A labels · T tour · O auto-orbit · Space pause · H hide HUD",
+                    "manual craft: arrows + PgUp/PgDn (only off-panel) or hold-buttons",
+                    "any drag/wheel on the canvas cancels tour/flight animations",
+                ] {
+                    ui.label(egui::RichText::new(line).color(DIM).size(9.5));
+                }
+            });
     }
 
     fn telemetry_panel(&mut self, ui: &mut egui::Ui) {
@@ -1998,8 +2200,13 @@ impl App {
                     [142.0, 15.0],
                     egui::Label::new(egui::RichText::new(&row.label).color(DIM).size(10.5)),
                 );
+                let shown = if row.value.chars().count() > 24 {
+                    row.value.chars().take(23).collect::<String>() + "…"
+                } else {
+                    row.value.clone()
+                };
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(&row.value).color(row.color).size(10.5));
+                    ui.label(egui::RichText::new(shown).color(row.color).size(10.5));
                 });
             });
         }
@@ -2331,7 +2538,187 @@ impl App {
                 );
             }
         }
+        if self.state.binary_mode {
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new("BINARY COMPANION")
+                    .color(ACCENT)
+                    .size(12.0)
+                    .strong(),
+            );
+            let sep_m = (2.0 * self.state.binary_sep_rs as f64).max(3.2);
+            let omega = (2.0 / sep_m.powi(3)).sqrt();
+            let msun_t = physics::M_TIME_PER_SOLAR_S * 10f64.powf(self.state.log_mass as f64);
+            let f_hz = omega / (std::f64::consts::PI * 2.0 * msun_t);
+            for (label, value) in [
+                (
+                    "Separation".to_string(),
+                    format!("{:.2} Rs", self.state.binary_sep_rs),
+                ),
+                (
+                    "GW freq".to_string(),
+                    if self.binary_merged {
+                        "ringdown".to_string()
+                    } else {
+                        format!("{:.3} mHz", f_hz * 1000.0)
+                    },
+                ),
+                (
+                    "Status".to_string(),
+                    if self.binary_merged {
+                        "MERGED".to_string()
+                    } else {
+                        "INSPIRAL".to_string()
+                    },
+                ),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.add_sized(
+                        [108.0, 15.0],
+                        egui::Label::new(egui::RichText::new(label).color(DIM).size(10.0)),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(value).color(TEXT).size(10.0));
+                    });
+                });
+            }
+            let (gw_rect, _) =
+                ui.allocate_exact_size(egui::vec2(276.0, 52.0), egui::Sense::hover());
+            {
+                let painter = ui.painter().clone();
+                painter.rect_filled(
+                    gw_rect,
+                    egui::CornerRadius::same(4),
+                    egui::Color32::from_rgb(10, 16, 26),
+                );
+                painter.rect_stroke(
+                    gw_rect,
+                    egui::CornerRadius::same(4),
+                    egui::Stroke::new(1.0, BORDER),
+                    egui::StrokeKind::Inside,
+                );
+                let max_h = self
+                    .gw_samples
+                    .iter()
+                    .map(|v| v.abs())
+                    .fold(0.05f64, f64::max);
+                let mid = gw_rect.center().y;
+                let mut prev: Option<egui::Pos2> = None;
+                for (i, v) in self.gw_samples.iter().enumerate() {
+                    let x = gw_rect.left()
+                        + (i as f32 / self.gw_samples.len().max(1) as f32) * gw_rect.width();
+                    let y = mid - ((v / max_h) as f32) * (gw_rect.height() * 0.42);
+                    let cur = egui::pos2(x, y);
+                    if let Some(pr) = prev {
+                        painter.line_segment(
+                            [pr, cur],
+                            egui::Stroke::new(1.0, HIGHLIGHT),
+                        );
+                    }
+                    prev = Some(cur);
+                }
+            }
+            ui.label(
+                egui::RichText::new("GW STRAIN h(t) · schematic (overlay theatre)")
+                    .color(DIM)
+                    .size(9.0),
+            );
+        }
+        if let Some(sel_id) = self.selected_obj {
+            if let Some(obj) = self.objects.iter().find(|o| o.id == sel_id).cloned() {
+                let spec = crate::objects::spec(obj.kind);
+                ui.add_space(10.0);
+                ui.label(
+                    egui::RichText::new("TRACKED OBJECT")
+                        .color(ACCENT)
+                        .size(12.0)
+                        .strong(),
+                );
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{} {} · {} · {}",
+                        obj.code(),
+                        obj.name(),
+                        obj.status(),
+                        crate::objects::mode_name(obj.mode)
+                    ))
+                    .color(egui::Color32::from_rgb(spec.color[0], spec.color[1], spec.color[2]))
+                    .size(11.0)
+                    .strong(),
+                );
+                let dv_total = spec.dv.max(1e-9);
+                let rows: Vec<(String, String)> = vec![
+                    ("Velocity".into(), format!("{:.3} c", obj.speed_c())),
+                    (
+                        "Radial vel".into(),
+                        format!("{:+.3} c", obj.radial_velocity_c()),
+                    ),
+                    (
+                        "Tangential".into(),
+                        format!("{:.3} c", obj.tangential_velocity_c()),
+                    ),
+                    (
+                        "Escape vel".into(),
+                        format!("{:.3} c ({:+.3})", obj.escape_velocity_c(), obj.speed_c() - obj.escape_velocity_c()),
+                    ),
+                    ("Distance".into(), format!("{:.2} Rs", obj.radius_m() / 2.0)),
+                    (
+                        "Altitude".into(),
+                        format!("{:+.2} Rs", obj.pos[2] / 2.0),
+                    ),
+                    (
+                        "Orbital T".into(),
+                        obj.orbital_period_s(self.state.log_mass as f64)
+                            .map(|v| physics::fmt_time(v))
+                            .unwrap_or_else(|| "UNBOUND".into()),
+                    ),
+                    (
+                        "Hull temp ≈".into(),
+                        format!(
+                            "{:.0} K",
+                            obj.hull_temp_k(self.state.spin as f64, self.state.temp as f64)
+                        ),
+                    ),
+                    (
+                        "Thrust".into(),
+                        format!("{:.3} g", obj.thrust_g(self.state.log_mass as f64)),
+                    ),
+                    (
+                        "Fuel / Δv".into(),
+                        format!("{:.0}% · {:.3}c", obj.fuel_dv / dv_total * 100.0, obj.fuel_dv),
+                    ),
+                    ("Age".into(), physics::fmt_time(obj.age_m * physics::M_TIME_PER_SOLAR_S * 10f64.powf(self.state.log_mass as f64))),
+                ];
+                for (label, value) in rows {
+                    ui.horizontal(|ui| {
+                        ui.add_sized(
+                            [108.0, 15.0],
+                            egui::Label::new(egui::RichText::new(label).color(DIM).size(10.0)),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(egui::RichText::new(value).color(TEXT).size(10.0));
+                        });
+                    });
+                }
+                ui.horizontal(|ui| {
+                    if ui.button("Fly to").clicked() {
+                        self.fly_to_point(obj.pos_rs());
+                    }
+                    if ui.button("Remove").clicked() {
+                        self.objects.retain(|o| o.id != sel_id);
+                        self.selected_obj = None;
+                    }
+                });
+            }
+        }
     }
+}
+
+fn norm3(a: [f64; 3]) -> f64 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 fn sci_toggle(ui: &mut egui::Ui, value: &mut bool) -> egui::Response {
@@ -2579,7 +2966,10 @@ impl eframe::App for App {
                     *v /= len;
                 }
             }
-            ([dir[0], -dir[2], dir[1]], len.min(1.0))
+            (
+                [dir[0], -dir[2], dir[1]],
+                if over_hud { 0.0 } else { len.min(1.0) },
+            )
         };
 
         // --- state update ------------------------------------------------
@@ -2616,6 +3006,7 @@ impl eframe::App for App {
         } else {
             (dt * self.state.time_rate * 15.0) as f64
         };
+        self.update_binary(dt, dt_m);
         self.update_objects(dt_m, manual_dir_kerr, manual_strength);
         for shot in &mut self.photons {
             shot.step(dt_m);
@@ -2681,9 +3072,12 @@ impl eframe::App for App {
             }
         }
         if self.state.spawn_tool && pointer_clicked && !over_hud {
-            let pt = self.active_probe().map(|r| r.point);
-            if let Some(pt) = pt {
-                self.spawn_object_at(pt);
+            if let Some(pos) = pointer_pos {
+                let basis = crate::annotations::CameraBasis::from_params(&params);
+                let arr = [screen.min.x, screen.min.y, screen.max.x, screen.max.y];
+                let reading =
+                    crate::annotations::classify_probe(&params, &basis, arr, [pos.x, pos.y]);
+                self.spawn_object_at(reading.point);
             }
         }
         if self.state.race_mode && self.frame_count % 12 == 0 {

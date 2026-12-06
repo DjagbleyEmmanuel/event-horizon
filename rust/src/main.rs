@@ -134,6 +134,8 @@ struct Cli {
     #[arg(long)]
     eht: bool,
     #[arg(long)]
+    binary: bool,
+    #[arg(long)]
     photon_tool: bool,
     #[arg(long)]
     spawn_demo: bool,
@@ -217,6 +219,7 @@ fn state_from_cli(cli: &Cli) -> AppState {
     st.thread_budget_percent = cli.thread_budget.clamp(10, 100);
     st.race_mode = cli.race;
     st.eht_mode = cli.eht;
+    st.binary_mode = cli.binary;
     st.photon_tool = cli.photon_tool;
     st.eco_mode = cli.eco;
     st
