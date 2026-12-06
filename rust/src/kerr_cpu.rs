@@ -174,18 +174,14 @@ fn flares_total(flares: &[Flare], p: &RenderParams, r: f64, phi_hit: f64, t_e: f
 
 fn camera_for(p: &RenderParams) -> Camera {
     let a = p.spin as f64;
-    let pos = p.camera_pos();
-    let pk = app_to_kerr([pos[0] as f64, pos[1] as f64, pos[2] as f64]);
-    let forward = pk.mul(-1.0).normalized();
-    let mut right = forward.cross(Vec3(0.0, 0.0, 1.0));
-    if right.norm() < 1e-9 {
-        right = Vec3(1.0, 0.0, 0.0);
-    }
-    let right = right.normalized();
-    let up = right.cross(forward);
+    let (pos, fwd_app, right_app, up_app) = p.view_basis();
+    let to_kerr = |v: [f64; 3]| Vec3(v[0], -v[2], v[1]);
+    let forward = to_kerr(fwd_app);
+    let right = to_kerr(right_app);
+    let up = to_kerr(up_app);
     Camera::new(
         a,
-        [pos[0] as f64, pos[1] as f64, pos[2] as f64],
+        pos,
         p.observer,
         forward,
         right,

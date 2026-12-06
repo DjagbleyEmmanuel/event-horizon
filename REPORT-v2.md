@@ -179,3 +179,19 @@ stops with narration cards and auto-advances after a 3.5 s hold. Verified: `carg
 14/14 (survey measurement, fly-to pose, tour-stop sanity), tour GPU smoke reached the
 Photon Sphere stop (dist ≈7.6 Rs after 6 s), CPU smoke passes. Screenshot:
 `screenshots/rust-v2-tour.png`. Rust-app feature; Python/C++ overlays still pending.
+
+## Photon sandbox, object lab, observer race, EHT panel, full-3D camera (2026-12-06)
+
+Implemented in the Rust app: photon sandbox (drag-aim, exact Kerr trails via `objects::PhotonTrail`,
+capture/escape/crossing verdicts); object lab with seven craft types, Newtonian point-mass
+gravity in M-units, Δv budgets, autonomous escape guidance, manual thrust (keys + hold-buttons)
+and click-to-spawn; full-3D camera (Shift+drag pan, Ctrl/right-drag roll, honour­ed by Kerr
+paths and annotations, ignored by the legacy shader); observer race insets (other modes at
+176x99 refreshed every 12 frames with dτ/dt labels); EHT observatory panel (8-station uv
+coverage, beam stats, schematic reconstruction clearly labelled not sampled from the frame).
+
+Verified: `cargo test` 18/18 (auto-interceptor escapes from 6 Rs, ballistic asteroid falls
+inward, photon outward escapes / inward captured, EHT coverage sane); live screenshot shows
+race insets, tour at Photon Sphere and the interceptor already ESCAPED; CPU smoke passes.
+`--spawn-demo` / `--photon-demo` flags spawn/fire for demos. Screenshot:
+`screenshots/rust-v2-sandbox-race.png`. Rust-app feature; Python/C++ overlays pending.

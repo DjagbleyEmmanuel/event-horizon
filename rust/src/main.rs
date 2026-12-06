@@ -5,6 +5,7 @@ mod cpu;
 mod gpu;
 mod kerr;
 mod kerr_cpu;
+mod objects;
 mod params;
 mod physics;
 mod scene;
@@ -128,6 +129,16 @@ struct Cli {
     annotations: bool,
     #[arg(long)]
     tour: bool,
+    #[arg(long)]
+    race: bool,
+    #[arg(long)]
+    eht: bool,
+    #[arg(long)]
+    photon_tool: bool,
+    #[arg(long)]
+    spawn_demo: bool,
+    #[arg(long)]
+    photon_demo: bool,
     #[arg(long, default_value_t = 50)]
     thread_budget: u32,
     #[arg(long)]
@@ -204,6 +215,9 @@ fn state_from_cli(cli: &Cli) -> AppState {
     st.annotations_enabled = cli.annotations;
     st.annotation_density = cli.annotation_density.min(1);
     st.thread_budget_percent = cli.thread_budget.clamp(10, 100);
+    st.race_mode = cli.race;
+    st.eht_mode = cli.eht;
+    st.photon_tool = cli.photon_tool;
     st.eco_mode = cli.eco;
     st
 }
@@ -637,6 +651,8 @@ fn main() -> Result<()> {
 
     let force_cpu = cli.cpu;
     let start_tour = cli.tour;
+    let spawn_demo = cli.spawn_demo;
+    let photon_demo = cli.photon_demo;
     let smoke = cli.smoke;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -660,6 +676,12 @@ fn main() -> Result<()> {
             let mut app = app::App::new(cc, force_cpu, smoke);
             if start_tour {
                 app.start_tour();
+            }
+            if spawn_demo {
+                app.spawn_demo();
+            }
+            if photon_demo {
+                app.fire_demo_photon();
             }
             Ok(Box::new(app))
         }),

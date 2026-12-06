@@ -718,16 +718,11 @@ impl GpuRenderer {
         let bind = self.kerr_bind.as_ref().unwrap().clone();
 
         let a = p.spin as f64;
-        let ap = p.camera_pos();
-        let app_pos = [ap[0] as f64, ap[1] as f64, ap[2] as f64];
-        let pk = app_to_kerr(app_pos);
-        let forward = pk.mul(-1.0).normalized();
-        let mut right = forward.cross(KVec3(0.0, 0.0, 1.0));
-        if right.norm() < 1e-9 {
-            right = KVec3(1.0, 0.0, 0.0);
-        }
-        let right = right.normalized();
-        let up = right.cross(forward);
+        let (app_pos, fwd_app, right_app, up_app) = p.view_basis();
+        let to_kerr_dir = |v: [f64; 3]| KVec3(v[0], -v[2], v[1]);
+        let forward = to_kerr_dir(fwd_app);
+        let right = to_kerr_dir(right_app);
+        let up = to_kerr_dir(up_app);
         let cam = kerr::Camera::new(a, app_pos, p.observer, forward, right, up);
         let eps = if p.ring_quality { 0.03 } else { p.eps_s as f64 };
         let steps = if p.ring_quality {

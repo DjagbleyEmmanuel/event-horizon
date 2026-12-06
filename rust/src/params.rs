@@ -55,6 +55,8 @@ pub struct RenderParams {
     pub annotation_timings: bool,
     pub cpu_threads: usize,
     pub eco_mode: bool,
+    pub roll: f32,
+    pub cam_target: [f32; 3],
 }
 
 /// Worker count for a CPU budget percentage of the available parallelism.
@@ -102,6 +104,10 @@ pub fn cpu_thread_count(percent: u32) -> usize {
     cpu_thread_count_for(percent, available)
 }
 
+fn mul_neg(a: [f64; 3]) -> [f64; 3] {
+    [-a[0], -a[1], -a[2]]
+}
+
 impl RenderParams {
     pub fn camera_pos(&self) -> [f32; 3] {
         let cp = self.pitch.cos();
@@ -110,6 +116,62 @@ impl RenderParams {
             self.dist * self.pitch.sin(),
             self.dist * cp * self.yaw.cos(),
         ]
+    }
+
+    /// Camera basis in app coordinates: (pos, forward, right, up).
+    /// Kerr mode honours pan target + roll; legacy ignores them (its shader
+    /// always looks at the origin), keeping annotations consistent with the image.
+    pub fn view_basis(&self) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
+        let cp = self.camera_pos();
+        let pos = [cp[0] as f64, cp[1] as f64, cp[2] as f64];
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let sub = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let cross = |a: [f64; 3], b: [f64; 3]| [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ];
+        let norm = |a: [f64; 3]| dot(a, a).sqrt();
+        let normalize = |a: [f64; 3]| {
+            let n = norm(a);
+            if n < 1e-12 { [0.0; 3] } else { [a[0] / n, a[1] / n, a[2] / n] }
+        };
+        let (target, roll) = if self.integrator_kerr {
+            (
+                [
+                    self.cam_target[0] as f64,
+                    self.cam_target[1] as f64,
+                    self.cam_target[2] as f64,
+                ],
+                self.roll as f64,
+            )
+        } else {
+            ([0.0, 0.0, 0.0], 0.0)
+        };
+        let mut forward = normalize(sub(target, pos));
+        if norm(forward) < 1e-9 {
+            forward = mul_neg(normalize(pos));
+        }
+        let mut right = cross(forward, [0.0, 1.0, 0.0]);
+        if norm(right) < 1e-7 {
+            right = cross(forward, [1.0, 0.0, 0.0]);
+        }
+        if norm(right) < 1e-7 {
+            right = cross(forward, [0.0, 0.0, 1.0]);
+        }
+        right = normalize(right);
+        let mut up = cross(right, forward);
+        if roll.abs() > 1e-9 {
+            let (sn, cs) = roll.sin_cos();
+            let r2 = [
+                right[0] * cs + up[0] * sn,
+                right[1] * cs + up[1] * sn,
+                right[2] * cs + up[2] * sn,
+            ];
+            up = cross(r2, forward);
+            right = r2;
+        }
+        (pos, forward, right, up)
     }
 
     pub fn beta(&self) -> [f32; 3] {

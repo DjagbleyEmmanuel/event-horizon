@@ -50,18 +50,7 @@ pub struct CameraBasis {
 
 impl CameraBasis {
     pub fn from_params(p: &RenderParams) -> Self {
-        let cp = p.camera_pos();
-        let pos = [cp[0] as f64, cp[1] as f64, cp[2] as f64];
-        let forward = mul(normalize(pos), -1.0);
-        let mut right = cross(forward, [0.0, 1.0, 0.0]);
-        if norm(right) < 1e-7 {
-            right = cross(forward, [1.0, 0.0, 0.0]);
-        }
-        if norm(right) < 1e-7 {
-            right = cross(forward, [0.0, 0.0, 1.0]);
-        }
-        let right = normalize(right);
-        let up = cross(right, forward);
+        let (pos, forward, right, up) = p.view_basis();
         let focal = 1.0 / (p.fov_deg.to_radians() * 0.5).tan() as f64;
         Self {
             pos,
@@ -124,6 +113,10 @@ fn disk_velocity(point: V3) -> V3 {
     } else {
         [point[2] / r, 0.0, -point[0] / r]
     }
+}
+
+pub fn disk_right_dir(basis: &CameraBasis) -> V3 {
+    normalize_disk_dir(basis.right)
 }
 
 fn normalize_disk_dir(v: V3) -> V3 {
@@ -783,6 +776,85 @@ pub fn tour_stops() -> Vec<TourStop> {
     ]
 }
 
+
+// ---------------------------------------------------------------------------
+// EHT Observatory: simplified uv-coverage simulation (8 stations, 1.3 mm).
+// Earth-fixed station unit vectors are rotated about the Kerr spin axis (Z);
+// baselines are projected onto the plane perpendicular to the source direction
+// and scaled to gigawavelengths. Time is accelerated for the demo.
+pub struct EhtStats {
+    pub baselines: usize,
+    pub samples: usize,
+    pub max_glambda: f64,
+    pub beam_uas: f64,
+}
+
+const EHT_STATIONS: [(f64, f64); 8] = [
+    (-23.0, -67.8),  // ALMA
+    (32.0, -109.9),  // SMT
+    (-89.0, 0.0),    // SPT (lon arbitrary at the pole)
+    (37.1, -3.4),    // Pico Veleta
+    (19.8, -155.5),  // JCMT
+    (20.7, -156.9),  // SMA
+    (18.97, -97.3),  // LMT
+    (44.6, 5.9),     // NOEMA
+];
+
+pub fn eht_uv_points(t_sim: f64, source_dir: [f64; 3], dense: bool) -> Vec<[f64; 2]> {
+    let src = normalize(source_dir);
+    let mut e1 = cross(src, [0.0, 0.0, 1.0]);
+    if norm(e1) < 1e-9 {
+        e1 = [1.0, 0.0, 0.0];
+    } else {
+        e1 = normalize(e1);
+    }
+    let e2 = cross(src, e1);
+    let stations: Vec<V3> = EHT_STATIONS
+        .iter()
+        .map(|&(lat, lon)| {
+            let la = lat.to_radians();
+            let lo = lon.to_radians();
+            [la.cos() * lo.cos(), la.cos() * lo.sin(), la.sin()]
+        })
+        .collect();
+    let samples = if dense { 36 } else { 24 };
+    let factor = 4.901f64; // Gλ per Earth radius at 1.3 mm
+    let base = t_sim * 0.002;
+    let mut pts = Vec::new();
+    for i in 0..stations.len() {
+        for j in (i + 1)..stations.len() {
+            for k in 0..samples {
+                let ang = base + (k as f64) * std::f64::consts::TAU / samples as f64;
+                let (sn, cs) = ang.sin_cos();
+                let d = sub(stations[i], stations[j]);
+                let b = [d[0] * cs - d[1] * sn, d[0] * sn + d[1] * cs, d[2]];
+                pts.push([dot(b, e1) * factor, dot(b, e2) * factor]);
+                if dense {
+                    pts.push([dot(b, e1) * factor * 1.5, dot(b, e2) * factor * 1.5]);
+                }
+            }
+        }
+    }
+    pts
+}
+
+pub fn eht_stats(points: &[[f64; 2]]) -> EhtStats {
+    let max_gl = points
+        .iter()
+        .map(|p| (p[0] * p[0] + p[1] * p[1]).sqrt())
+        .fold(0.0f64, f64::max);
+    EhtStats {
+        baselines: 28,
+        samples: points.len(),
+        max_glambda: max_gl,
+        beam_uas: if max_gl > 0.0 {
+            206_265_000_000.0 / (max_gl * 1e9)
+        } else {
+            0.0
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -887,6 +959,15 @@ mod tests {
             assert!(!s.title.is_empty() && !s.line.is_empty());
             assert!(s.pitch.abs() <= 1.5 && s.dist >= 2.2 && s.dist <= 60.0);
         }
+    }
+
+    #[test]
+    fn eht_coverage_sane() {
+        let pts = eht_uv_points(10.0, [1.0, 0.0, 0.0], false);
+        assert!(pts.len() >= 28 * 24);
+        let st = eht_stats(&pts);
+        assert!(st.max_glambda > 5.0 && st.max_glambda < 12.0, "max={}", st.max_glambda);
+        assert!(st.beam_uas > 10.0 && st.beam_uas < 60.0, "beam={}", st.beam_uas);
     }
 
 }

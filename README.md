@@ -70,7 +70,7 @@ NuGet cache, docs, shared specs and screenshots:
 ```bash
 /media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
 /media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
-sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.5_amd64.deb
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.6_amd64.deb
 ```
 
 It installs a desktop-menu entry named **Event Horizon** (with a procedural icon in
@@ -116,6 +116,21 @@ Fly to A/B in the telemetry card) to fly the camera to it. Press `T` or **Start 
 guided flight (Overview → Photon Sphere → Polar Pass → ISCO → Jet Axis → Far Survey) with
 narration cards; Prev/Next/Stop live in the SCI-FI SCAN panel. Screenshot:
 `screenshots/rust-v2-tour.png`.
+
+### Photon sandbox, object lab, observer race and EHT panel
+
+- **Photon sandbox**: enable the tool, drag in the viewport to aim, release to fire a photon
+  integrated on exact Kerr geodesics; trails show capture/escape and equatorial crossings.
+- **Object Lab**: spawn seven craft types (Orca Interceptor, Survey Drone, Asteroid, Comet,
+  Cargo Hauler, Photon Sail, Escape Pod) by button or click-to-spawn. Modes: **Autonomous**
+  (guidance law burns outward + prograde to escape velocity), **Manual** (arrow keys / PgUp/PgDn
+  or hold-buttons), **Ballistic**. Watch trails, fuel and outcome (ESCAPED / LOST) live.
+  Object gravity is Newtonian point-mass (documented approximation); photons are exact Kerr.
+- **Full 3D camera**: left-drag orbit, wheel zoom, Shift+drag pans the look-at target,
+  Ctrl/right-drag rolls the camera. (Kerr paths honour pan/roll; legacy path looks at origin.)
+- **Observer race**: split insets render the other two observer modes with their dτ/dt clocks.
+- **EHT Observatory**: uv-coverage plot, baseline/beam stats and a schematic reconstruction
+  (labelled as not sampled from the frame).
 
 ## Controls
 

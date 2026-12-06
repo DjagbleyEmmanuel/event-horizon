@@ -82,6 +82,17 @@ pub fn load(state: &mut AppState) {
             "annotation_timings" => f!(annotation_timings),
             "thread_budget_percent" => f!(thread_budget_percent),
             "eco_mode" => f!(eco_mode),
+            "roll" => f!(roll),
+            "cam_target_x" => { if let Ok(x) = v.parse() { state.cam_target[0] = x; } },
+            "cam_target_y" => { if let Ok(x) = v.parse() { state.cam_target[1] = x; } },
+            "cam_target_z" => { if let Ok(x) = v.parse() { state.cam_target[2] = x; } },
+            "race_mode" => f!(race_mode),
+            "eht_mode" => f!(eht_mode),
+            "photon_tool" => f!(photon_tool),
+            "spawn_tool" => f!(spawn_tool),
+            "spawn_kind" => f!(spawn_kind),
+            "spawn_mode" => f!(spawn_mode),
+            "spawn_dist" => f!(spawn_dist),
             "rk_order" => f!(rk_order),
             "ssaa" => f!(ssaa),
             "view" => f!(view),
@@ -112,13 +123,13 @@ pub fn save(s: &AppState) {
          yaw={}\npitch={}\ntier={}\nintegrator_kerr={}\nrk_order={}\neps_s={}\nring_quality={}\n\
          ring_boost={}\nssaa={}\nview={}\nt_sim={}\ntime_rate={}\npaused={}\nturb_sigma={}\n\
          turb_corr={}\nflare_rate={}\nflare_brightness={}\nseed={}\nlensing={}\ndisk={}\nstars={}\n\
-         auto_orbit={}\ncpu_kerr={}\nannotations_enabled={}\nannotation_density={}\nannotation_timings={}\nthread_budget_percent={}\neco_mode={}\nhotspot={}\naces={}\nauto_quality={}\nauto_zoom={}\nobserver={}\n",
+         auto_orbit={}\ncpu_kerr={}\nannotations_enabled={}\nannotation_density={}\nannotation_timings={}\nthread_budget_percent={}\neco_mode={}\nroll={}\ncam_target_x={}\ncam_target_y={}\ncam_target_z={}\nrace_mode={}\neht_mode={}\nphoton_tool={}\nspawn_tool={}\nspawn_kind={}\nspawn_mode={}\nspawn_dist={}\nhotspot={}\naces={}\nauto_quality={}\nauto_zoom={}\nobserver={}\n",
         s.dist, s.log_mass, s.fov, s.spin, s.temp, s.thick, s.jet, s.brightness,
         s.doppler, s.rotation, s.exposure, s.bloom, s.render_scale, s.fps_cap, s.steps,
         s.yaw, s.pitch, s.tier, s.integrator_kerr, s.rk_order, s.eps_s, s.ring_quality,
         s.ring_boost, s.ssaa, s.view, s.t_sim, s.time_rate, s.paused, s.turb_sigma,
         s.turb_corr, s.flare_rate, s.flare_brightness, s.seed, s.lensing, s.disk, s.stars,
-        s.auto_orbit, s.cpu_kerr, s.annotations_enabled, s.annotation_density, s.annotation_timings, s.thread_budget_percent, s.eco_mode, s.hotspot, s.aces, s.auto_quality, s.auto_zoom, observer,
+        s.auto_orbit, s.cpu_kerr, s.annotations_enabled, s.annotation_density, s.annotation_timings, s.thread_budget_percent, s.eco_mode, s.roll, s.cam_target[0], s.cam_target[1], s.cam_target[2], s.race_mode, s.eht_mode, s.photon_tool, s.spawn_tool, s.spawn_kind, s.spawn_mode, s.spawn_dist, s.hotspot, s.aces, s.auto_quality, s.auto_zoom, observer,
     );
     let _ = std::fs::write(path(), text);
 }
