@@ -70,7 +70,7 @@ NuGet cache, docs, shared specs and screenshots:
 ```bash
 /media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
 /media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
-sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.1_amd64.deb
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.3_amd64.deb
 ```
 
 It installs a desktop-menu entry named **Event Horizon** (with a procedural icon in
