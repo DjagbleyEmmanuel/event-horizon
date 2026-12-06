@@ -168,3 +168,14 @@ Python/C++ Kerr ports do not yet have the overlay, and C# has no v2 renderer.
   50% (2 threads) 54 frames, 100% (4 threads) 80 frames — scaling is flat/noisy at this tiny
   resolution, but the budget does cap worker count and therefore CPU draw. Eco GPU smoke renders
   at 611x344 (tier 0) as expected. `cargo test` 11/11; clippy clean of errors.
+
+## Surveyor pins + guided tour (2026-12-06)
+
+Implemented in the Rust app: two trackable 3D survey pins (click A, click B) with segmented
+measuring line and Δ readouts (separation Rs/km, light time, Δ orbital/proper periods, clock
+ratio); double-click / `F` / Fly-to buttons animate the camera to frame the pinned point
+(shortest-arc yaw, pitch, log-distance); guided tour (`T`, Start/Prev/Next/Stop) flies six
+stops with narration cards and auto-advances after a 3.5 s hold. Verified: `cargo test`
+14/14 (survey measurement, fly-to pose, tour-stop sanity), tour GPU smoke reached the
+Photon Sphere stop (dist ≈7.6 Rs after 6 s), CPU smoke passes. Screenshot:
+`screenshots/rust-v2-tour.png`. Rust-app feature; Python/C++ overlays still pending.

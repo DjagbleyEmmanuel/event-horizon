@@ -192,6 +192,59 @@ struct TelRow {
     color: egui::Color32,
 }
 
+#[derive(Clone)]
+struct SurveyPin {
+    point: [f64; 3],
+    reading: crate::annotations::ProbeReading,
+}
+
+#[derive(Clone, Copy)]
+struct CamPose {
+    yaw: f32,
+    pitch: f32,
+    dist: f32,
+}
+
+fn wrap_angle(a: f32) -> f32 {
+    let tau = std::f32::consts::TAU;
+    ((a + std::f32::consts::PI).rem_euclid(tau)) - std::f32::consts::PI
+}
+
+struct CamAnim {
+    from: CamPose,
+    to: CamPose,
+    elapsed: f32,
+    duration: f32,
+}
+
+impl CamAnim {
+    fn new(from: CamPose, to: CamPose) -> Self {
+        let dyaw = wrap_angle(to.yaw - from.yaw);
+        let dpitch = to.pitch - from.pitch;
+        let ang = (dyaw * dyaw + dpitch * dpitch).sqrt();
+        Self {
+            from,
+            to,
+            elapsed: 0.0,
+            duration: (1.2 + ang * 0.45).clamp(1.2, 2.6),
+        }
+    }
+    fn done(&self) -> bool {
+        self.elapsed >= self.duration
+    }
+    fn step(&mut self, dt: f32) -> CamPose {
+        self.elapsed += dt;
+        let t = (self.elapsed / self.duration).clamp(0.0, 1.0);
+        let s = t * t * (3.0 - 2.0 * t);
+        let dyaw = wrap_angle(self.to.yaw - self.from.yaw);
+        CamPose {
+            yaw: self.from.yaw + dyaw * s,
+            pitch: self.from.pitch + (self.to.pitch - self.from.pitch) * s,
+            dist: (self.from.dist.ln() + (self.to.dist.ln() - self.from.dist.ln()) * s).exp(),
+        }
+    }
+}
+
 pub struct App {
     pub state: AppState,
     gpu: Option<GpuRenderer>,
@@ -222,6 +275,10 @@ pub struct App {
     frame_hist_next: usize,
     hover_probe: Option<crate::annotations::ProbeReading>,
     pinned_probe: Option<crate::annotations::ProbeReading>,
+    survey_pins: Vec<SurveyPin>,
+    cam_anim: Option<CamAnim>,
+    tour_idx: Option<usize>,
+    tour_hold: f32,
 }
 
 impl App {
@@ -293,6 +350,10 @@ impl App {
             frame_hist_next: 0,
             hover_probe: None,
             pinned_probe: None,
+            survey_pins: Vec::new(),
+            cam_anim: None,
+            tour_idx: None,
+            tour_hold: 0.0,
             force_cpu,
         };
         settings::load(&mut app.state);
@@ -466,6 +527,12 @@ impl App {
         self.phase = 0.0;
         self.plunging = false;
         self.tel_timer = 1.0;
+        self.survey_pins.clear();
+        self.hover_probe = None;
+        self.pinned_probe = None;
+        self.cam_anim = None;
+        self.tour_idx = None;
+        self.tour_hold = 0.0;
         settings::save(&self.state);
     }
 
@@ -493,6 +560,67 @@ impl App {
         }
     }
 
+    fn current_pose(&self) -> CamPose {
+        CamPose {
+            yaw: self.state.yaw,
+            pitch: self.state.pitch,
+            dist: self.state.dist,
+        }
+    }
+
+    fn start_cam_anim(&mut self, to: CamPose) {
+        self.cam_anim = Some(CamAnim::new(self.current_pose(), to));
+        self.plunging = false;
+    }
+
+    fn fly_to_point(&mut self, point: [f64; 3]) {
+        self.tour_idx = None;
+        self.tour_hold = 0.0;
+        let (yaw, pitch, dist) =
+            crate::annotations::pose_to_frame_point(point, self.state.yaw, self.state.pitch);
+        self.start_cam_anim(CamPose { yaw, pitch, dist });
+    }
+
+    pub fn start_tour(&mut self) {
+        self.state.annotations_enabled = true;
+        self.tour_hold = 0.0;
+        self.tour_go(0);
+    }
+
+    fn stop_tour(&mut self) {
+        self.tour_idx = None;
+        self.tour_hold = 0.0;
+        self.cam_anim = None;
+    }
+
+    fn tour_go(&mut self, idx: usize) {
+        let stops = crate::annotations::tour_stops();
+        if idx >= stops.len() {
+            self.stop_tour();
+            return;
+        }
+        let stop = stops[idx];
+        self.tour_idx = Some(idx);
+        self.tour_hold = 0.0;
+        self.start_cam_anim(CamPose {
+            yaw: stop.yaw,
+            pitch: stop.pitch,
+            dist: stop.dist,
+        });
+    }
+
+    fn tour_next(&mut self) {
+        if let Some(i) = self.tour_idx {
+            self.tour_go(i + 1);
+        }
+    }
+
+    fn tour_prev(&mut self) {
+        if let Some(i) = self.tour_idx {
+            self.tour_go(i.saturating_sub(1));
+        }
+    }
+
     fn active_probe(&self) -> Option<&crate::annotations::ProbeReading> {
         self.pinned_probe.as_ref().or(self.hover_probe.as_ref())
     }
@@ -503,12 +631,14 @@ impl App {
         screen: egui::Rect,
         pointer: Option<egui::Pos2>,
         clicked: bool,
+        double_clicked: bool,
         primary_down: bool,
         over_hud: bool,
     ) {
         if !self.state.annotations_enabled {
             self.hover_probe = None;
             self.pinned_probe = None;
+            self.survey_pins.clear();
             return;
         }
         let arr = [screen.min.x, screen.min.y, screen.max.x, screen.max.y];
@@ -523,7 +653,17 @@ impl App {
         let basis = crate::annotations::CameraBasis::from_params(params);
         let reading = crate::annotations::classify_probe(params, &basis, arr, [pos.x, pos.y]);
         if clicked {
+            if self.survey_pins.len() >= 2 {
+                self.survey_pins.remove(0);
+            }
+            self.survey_pins.push(SurveyPin {
+                point: reading.point,
+                reading: reading.clone(),
+            });
             self.pinned_probe = Some(reading.clone());
+        }
+        if double_clicked {
+            self.fly_to_point(reading.point);
         }
         if self.pinned_probe.is_none() && !primary_down {
             self.hover_probe = Some(reading);
@@ -531,7 +671,7 @@ impl App {
     }
 
     fn draw_annotations(&self, ctx: &egui::Context, screen: egui::Rect, params: &RenderParams) {
-        use crate::annotations::{build_nodes, timing_line, NodeKind};
+        use crate::annotations::{build_nodes, survey_measurement, timing_line, NodeKind};
 
         let basis = crate::annotations::CameraBasis::from_params(params);
         let arr = [screen.min.x, screen.min.y, screen.max.x, screen.max.y];
@@ -727,9 +867,114 @@ impl App {
             }
         }
 
+        // Surveyor pins (tracked 3D points) + A-B measuring line.
+        for (idx, pin) in self.survey_pins.iter().enumerate() {
+            let Some(sp) = basis.project(arr, pin.point) else {
+                continue;
+            };
+            let anchor = egui::pos2(sp[0], sp[1]);
+            if anchor.x < vis_left
+                || anchor.x > vis_right
+                || anchor.y < screen.min.y + 4.0
+                || anchor.y > screen.max.y - 4.0
+            {
+                continue;
+            }
+            let col = egui::Color32::from_rgb(
+                pin.reading.color[0],
+                pin.reading.color[1],
+                pin.reading.color[2],
+            );
+            let r = 9.0f32;
+            let pts = [
+                egui::pos2(anchor.x, anchor.y - r),
+                egui::pos2(anchor.x + r, anchor.y),
+                egui::pos2(anchor.x, anchor.y + r),
+                egui::pos2(anchor.x - r, anchor.y),
+            ];
+            for k in 0..4 {
+                painter.line_segment([pts[k], pts[(k + 1) % 4]], egui::Stroke::new(1.5, col));
+            }
+            painter.circle_filled(anchor, 2.2, col);
+            painter.text(
+                anchor + egui::vec2(11.0, -11.0),
+                egui::Align2::LEFT_CENTER,
+                if idx == 0 { "A" } else { "B" },
+                egui::FontId::monospace(12.0),
+                col,
+            );
+        }
+        if self.survey_pins.len() == 2 {
+            let (pa3, pb3) = (self.survey_pins[0].point, self.survey_pins[1].point);
+            if let (Some(pa_s), Some(pb_s)) = (basis.project(arr, pa3), basis.project(arr, pb3)) {
+                let pa = egui::pos2(pa_s[0], pa_s[1]);
+                let pb = egui::pos2(pb_s[0], pb_s[1]);
+                let in_vis = |q: egui::Pos2| {
+                    q.x >= vis_left && q.x <= vis_right && q.y >= screen.min.y && q.y <= screen.max.y
+                };
+                if in_vis(pa) && in_vis(pb) {
+                    let col = egui::Color32::from_rgba_unmultiplied(255, 179, 92, 200);
+                    for k in 0..16 {
+                        if k % 2 == 0 {
+                            let t0 = k as f32 / 16.0;
+                            let t1 = (k + 1) as f32 / 16.0;
+                            painter.line_segment(
+                                [pa.lerp(pb, t0), pa.lerp(pb, t1)],
+                                egui::Stroke::new(1.0, col),
+                            );
+                        }
+                    }
+                    let m = survey_measurement(
+                        &self.survey_pins[0].reading,
+                        &self.survey_pins[1].reading,
+                        params.log_mass as f64,
+                    );
+                    let mid = pa.lerp(pb, 0.5);
+                    let lines = [
+                        format!("SURVEY Δ · {:.2} Rs", m.separation_rs),
+                        format!("Δt {}", physics::fmt_time(m.delta_light_s)),
+                    ];
+                    let font = egui::FontId::monospace(9.5);
+                    let galleys: Vec<_> = lines
+                        .iter()
+                        .map(|t| painter.layout_no_wrap(t.clone(), font.clone(), col))
+                        .collect();
+                    let width = galleys.iter().map(|g| g.size().x).fold(0.0f32, f32::max) + 12.0;
+                    let height: f32 = galleys.iter().map(|g| g.size().y).sum::<f32>() + 10.0;
+                    let lx = (mid.x - width * 0.5)
+                        .clamp(vis_left + 4.0, (vis_right - width - 4.0).max(vis_left + 4.0));
+                    let ly = (mid.y - height - 14.0)
+                        .clamp(screen.min.y + 6.0, (screen.max.y - height - 6.0).max(screen.min.y + 6.0));
+                    let rect =
+                        egui::Rect::from_min_size(egui::pos2(lx, ly), egui::vec2(width, height));
+                    painter.rect_filled(
+                        rect,
+                        egui::CornerRadius::same(4),
+                        egui::Color32::from_rgba_premultiplied(4, 10, 18, 215),
+                    );
+                    painter.rect_stroke(
+                        rect,
+                        egui::CornerRadius::same(4),
+                        egui::Stroke::new(1.0, col),
+                        egui::StrokeKind::Inside,
+                    );
+                    let mut ty = rect.min.y + 5.0;
+                    for g in &galleys {
+                        painter.galley(egui::pos2(rect.min.x + 6.0, ty), (*g).clone(), col);
+                        ty += g.size().y + 1.0;
+                    }
+                }
+            }
+        }
+
         // Probe marker + compact callout.
         if let Some(r) = self.active_probe() {
-            let pos = egui::pos2(r.screen[0], r.screen[1]);
+            let pos = self
+                .survey_pins
+                .last()
+                .and_then(|pin| basis.project(arr, pin.point))
+                .map(|sp| egui::pos2(sp[0], sp[1]))
+                .unwrap_or(egui::pos2(r.screen[0], r.screen[1]));
             let col = egui::Color32::from_rgb(r.color[0], r.color[1], r.color[2]);
             let pulse = 11.0 + 2.0 * ((self.frame_count as f32) * 0.08).sin();
             painter.circle_stroke(pos, pulse, egui::Stroke::new(1.0, col));
@@ -810,6 +1055,40 @@ impl App {
                     egui::FontId::monospace(8.0),
                     col,
                 );
+            }
+        }
+
+        if let Some(idx) = self.tour_idx {
+            let stops = crate::annotations::tour_stops();
+            if let Some(stop) = stops.get(idx) {
+                let (title, line, count) = (stop.title, stop.line, stops.len());
+                egui::Area::new(egui::Id::new("tour-card"))
+                    .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(-170.0, -54.0))
+                    .order(egui::Order::Foreground)
+                    .interactable(false)
+                    .show(ctx, |ui| {
+                        egui::Frame::new()
+                            .fill(PANEL_BG)
+                            .stroke(egui::Stroke::new(1.0, BORDER))
+                            .inner_margin(egui::Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_max_width(460.0);
+                                ui.label(
+                                    egui::RichText::new(format!(
+                                        "GUIDED TOUR · {} / {}",
+                                        idx + 1,
+                                        count
+                                    ))
+                                    .color(ACCENT)
+                                    .size(10.0)
+                                    .strong(),
+                                );
+                                ui.label(
+                                    egui::RichText::new(title).color(HIGHLIGHT).size(13.0).strong(),
+                                );
+                                ui.label(egui::RichText::new(line).color(TEXT).size(10.5));
+                            });
+                    });
             }
         }
     }
@@ -934,6 +1213,37 @@ impl App {
                     ui.selectable_value(&mut self.state.annotation_density, 1, "Full labels");
                 });
             ui.checkbox(&mut self.state.annotation_timings, "Show timing readouts");
+            ui.horizontal(|ui| {
+                if self.tour_idx.is_some() {
+                    if ui.button("Stop tour").clicked() {
+                        self.stop_tour();
+                    }
+                    if ui.button("Prev").clicked() {
+                        self.tour_prev();
+                    }
+                    if ui.button("Next").clicked() {
+                        self.tour_next();
+                    }
+                } else if ui.button("Start tour").clicked() {
+                    self.start_tour();
+                }
+            });
+            if let Some(i) = self.tour_idx {
+                if let Some(stop) = crate::annotations::tour_stops().get(i) {
+                    ui.label(
+                        egui::RichText::new(format!("Tour: {}", stop.title))
+                            .color(HIGHLIGHT)
+                            .size(10.0),
+                    );
+                }
+            }
+            if !self.survey_pins.is_empty() {
+                if ui.button("Fly to pin").clicked() {
+                    if let Some(pin) = self.survey_pins.last().cloned() {
+                        self.fly_to_point(pin.point);
+                    }
+                }
+            }
         }
 
         section(ui, "OBSERVER");
@@ -1229,6 +1539,85 @@ impl App {
                 }
                 if self.pinned_probe.is_some() && ui.button("Clear pin").clicked() {
                     self.pinned_probe = None;
+                    self.survey_pins.pop();
+                }
+                if self.survey_pins.len() == 2 {
+                    let m = crate::annotations::survey_measurement(
+                        &self.survey_pins[0].reading,
+                        &self.survey_pins[1].reading,
+                        self.state.log_mass as f64,
+                    );
+                    ui.add_space(6.0);
+                    ui.label(
+                        egui::RichText::new("SURVEYOR Δ (A → B)")
+                            .color(ACCENT)
+                            .size(11.0)
+                            .strong(),
+                    );
+                    let srows: Vec<(String, String)> = vec![
+                        ("Separation".into(), format!("{:.3} Rs", m.separation_rs)),
+                        (
+                            "Distance".into(),
+                            physics::fmt_distance_km(m.separation_km),
+                        ),
+                        ("Δ light time".into(), physics::fmt_time(m.delta_light_s)),
+                        (
+                            "Δ orbit T".into(),
+                            m.delta_coord_period_s
+                                .map(|v| physics::fmt_time(v))
+                                .unwrap_or_else(|| "—".into()),
+                        ),
+                        (
+                            "Δ proper τ".into(),
+                            m.delta_proper_period_s
+                                .map(|v| physics::fmt_time(v))
+                                .unwrap_or_else(|| "—".into()),
+                        ),
+                        (
+                            "Clock ratio A/B".into(),
+                            m.clock_ratio
+                                .map(|v| format!("{v:.3}"))
+                                .unwrap_or_else(|| "—".into()),
+                        ),
+                    ];
+                    for (label, value) in srows {
+                        ui.horizontal(|ui| {
+                            ui.add_sized(
+                                [108.0, 15.0],
+                                egui::Label::new(
+                                    egui::RichText::new(label).color(DIM).size(10.0),
+                                ),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new(value).color(TEXT).size(10.0),
+                                    );
+                                },
+                            );
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Fly to A").clicked() {
+                            let pt = self.survey_pins[0].point;
+                            self.fly_to_point(pt);
+                        }
+                        if ui.button("Fly to B").clicked() {
+                            let pt = self.survey_pins[1].point;
+                            self.fly_to_point(pt);
+                        }
+                        if ui.button("Clear pins").clicked() {
+                            self.survey_pins.clear();
+                            self.pinned_probe = None;
+                        }
+                    });
+                } else if self.survey_pins.len() == 1 {
+                    ui.label(
+                        egui::RichText::new("Click another point to measure A → B.")
+                            .color(DIM)
+                            .size(9.5),
+                    );
                 }
             } else {
                 ui.label(
@@ -1348,17 +1737,22 @@ impl eframe::App for App {
             .min(self.frame_ms.len());
 
         // --- input -------------------------------------------------------
-        let (delta, scroll, primary_down, pointer_pos, pointer_clicked) = ctx.input(|i| {
-            (
-                i.pointer.delta(),
-                i.smooth_scroll_delta.y,
-                i.pointer.primary_down(),
-                i.pointer.latest_pos(),
-                i.pointer.button_clicked(egui::PointerButton::Primary),
-            )
-        });
+        let (delta, scroll, primary_down, pointer_pos, pointer_clicked, pointer_double) =
+            ctx.input(|i| {
+                (
+                    i.pointer.delta(),
+                    i.smooth_scroll_delta.y,
+                    i.pointer.primary_down(),
+                    i.pointer.latest_pos(),
+                    i.pointer.button_clicked(egui::PointerButton::Primary),
+                    i.pointer.button_double_clicked(egui::PointerButton::Primary),
+                )
+            });
         if primary_down && (delta.x.abs() > 0.0 || delta.y.abs() > 0.0) {
             self.plunging = false;
+            self.cam_anim = None;
+            self.tour_idx = None;
+            self.tour_hold = 0.0;
         }
         let over_hud = ctx.is_pointer_over_egui();
         if !over_hud && primary_down {
@@ -1367,6 +1761,7 @@ impl eframe::App for App {
         }
         if !over_hud && scroll.abs() > 0.0 {
             self.state.dist = (self.state.dist * (scroll * 0.0012).exp()).clamp(1.3, 60.0);
+            self.cam_anim = None;
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
             self.state.paused = !self.state.paused;
@@ -1377,16 +1772,46 @@ impl eframe::App for App {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::A)) {
             self.state.annotations_enabled = !self.state.annotations_enabled;
         }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::T)) {
+            if self.tour_idx.is_some() {
+                self.stop_tour();
+            } else {
+                self.start_tour();
+            }
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F)) {
+            if let Some(pin) = self.survey_pins.last().cloned() {
+                self.fly_to_point(pin.point);
+            }
+        }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::H)) {
             self.show_hud = !self.show_hud;
         }
 
         // --- state update ------------------------------------------------
-        if self.state.observer == ObserverMode::Orbiting {
+        if self.cam_anim.is_some() {
+            let (pose, done) = {
+                let anim = self.cam_anim.as_mut().unwrap();
+                let pose = anim.step(dt);
+                (pose, anim.done())
+            };
+            self.state.yaw = pose.yaw;
+            self.state.pitch = pose.pitch.clamp(-1.5, 1.5);
+            self.state.dist = pose.dist.clamp(0.9, 60.0);
+            if done {
+                self.cam_anim = None;
+            }
+        } else if self.state.observer == ObserverMode::Orbiting {
             self.state.yaw +=
                 dt * self.state.rotation * 0.5 * (0.5 / self.state.dist.powi(3)).sqrt();
         } else if self.state.auto_orbit {
             self.state.yaw += 0.06 * dt;
+        }
+        if self.tour_idx.is_some() && self.cam_anim.is_none() {
+            self.tour_hold += dt;
+            if self.tour_hold >= 3.5 {
+                self.tour_next();
+            }
         }
         self.phase += dt * self.state.rotation * 0.5;
         if !self.state.paused {
@@ -1441,6 +1866,7 @@ impl eframe::App for App {
             screen,
             pointer_pos,
             pointer_clicked,
+            pointer_double,
             primary_down,
             over_hud,
         );
@@ -1602,7 +2028,7 @@ impl eframe::App for App {
                 .show(&ctx, |ui| {
                     ui.label(
                         egui::RichText::new(
-                            "drag: orbit · wheel/pinch: distance · space: pause time · O: toggle orbit · A: sci-fi labels · H: hide HUD",
+                            "drag: orbit · wheel: zoom · click: pin · dbl-click: fly · A labels · T tour · H hide HUD",
                         )
                         .color(DIM)
                         .size(10.0),

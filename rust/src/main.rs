@@ -126,6 +126,8 @@ struct Cli {
     check_orders: bool,
     #[arg(long)]
     annotations: bool,
+    #[arg(long)]
+    tour: bool,
     #[arg(long, default_value_t = 50)]
     thread_budget: u32,
     #[arg(long)]
@@ -634,6 +636,7 @@ fn main() -> Result<()> {
     }
 
     let force_cpu = cli.cpu;
+    let start_tour = cli.tour;
     let smoke = cli.smoke;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -653,7 +656,13 @@ fn main() -> Result<()> {
     eframe::run_native(
         "Event Horizon",
         options,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, force_cpu, smoke)))),
+        Box::new(move |cc| {
+            let mut app = app::App::new(cc, force_cpu, smoke);
+            if start_tour {
+                app.start_tour();
+            }
+            Ok(Box::new(app))
+        }),
     )
     .map_err(|e| anyhow::anyhow!("eframe failed: {e}"))?;
     Ok(())

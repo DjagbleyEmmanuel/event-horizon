@@ -427,6 +427,8 @@ pub struct ProbeReading {
     pub light_travel_s: f64,
     pub tidal_g: f64,
     pub color: [u8; 3],
+    /// Representative 3D point (Rs units) for tracking/fly-to.
+    pub point: [f64; 3],
 }
 
 fn seg_dist(px: f64, py: f64, ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
@@ -672,7 +674,113 @@ pub fn classify_probe(
         light_travel_s: light,
         tidal_g: physics::tidal_g(p.log_mass as f64, tidal_r),
         color,
+        point: representative,
     }
+}
+
+/// Two-point surveyor measurement between pinned probe readings.
+#[derive(Clone, Debug)]
+pub struct SurveyMeasurement {
+    pub separation_rs: f64,
+    pub separation_km: f64,
+    pub delta_light_s: f64,
+    pub delta_coord_period_s: Option<f64>,
+    pub delta_proper_period_s: Option<f64>,
+    pub clock_ratio: Option<f64>,
+}
+
+pub fn survey_measurement(a: &ProbeReading, b: &ProbeReading, log_mass: f64) -> SurveyMeasurement {
+    let d = sub(a.point, b.point);
+    let sep = norm(d);
+    SurveyMeasurement {
+        separation_rs: sep,
+        separation_km: sep * physics::schwarzschild_km(log_mass),
+        delta_light_s: physics::light_travel_s(sep, log_mass),
+        delta_coord_period_s: match (a.coord_period_s, b.coord_period_s) {
+            (Some(x), Some(y)) => Some((x - y).abs()),
+            _ => None,
+        },
+        delta_proper_period_s: match (a.proper_period_s, b.proper_period_s) {
+            (Some(x), Some(y)) => Some((x - y).abs()),
+            _ => None,
+        },
+        clock_ratio: if a.clock_rate > 0.0 && b.clock_rate > 0.0 {
+            Some(a.clock_rate / b.clock_rate)
+        } else {
+            None
+        },
+    }
+}
+
+/// Camera pose (yaw, pitch, dist) framing `point` on the optical axis.
+/// The renderer always looks at the origin, so a point is centred by placing the
+/// camera along the point's own direction from the origin.
+pub fn pose_to_frame_point(point: [f64; 3], cur_yaw: f32, cur_pitch: f32) -> (f32, f32, f32) {
+    let r = norm(point);
+    if r < 1e-9 {
+        return (cur_yaw, cur_pitch, 3.0);
+    }
+    let dir = mul(point, 1.0 / r);
+    let pitch = dir[1].clamp(-1.0, 1.0).asin() as f32;
+    let yaw = dir[0].atan2(dir[2]) as f32;
+    let dist = (r * 2.8).clamp(2.2, 60.0) as f32;
+    (yaw, pitch.clamp(-1.5, 1.5), dist)
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct TourStop {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+}
+
+pub fn tour_stops() -> Vec<TourStop> {
+    vec![
+        TourStop {
+            title: "OVERVIEW · 14 Rs",
+            line: "Shadow, lensed disk and jet in one frame. This is the capture cross-section, not a surface.",
+            yaw: 0.6,
+            pitch: 0.16,
+            dist: 14.0,
+        },
+        TourStop {
+            title: "PHOTON SPHERE",
+            line: "Close in: light itself loops the hole here. One nudge sends photons in or out.",
+            yaw: 0.6,
+            pitch: 0.3,
+            dist: 7.5,
+        },
+        TourStop {
+            title: "POLAR PASS",
+            line: "Over the pole: polar photon orbits wrap the spin axis.",
+            yaw: 0.6,
+            pitch: 1.3,
+            dist: 12.0,
+        },
+        TourStop {
+            title: "ISCO EDGE-ON",
+            line: "Edge-on at the inner edge: the last stable orbit, Doppler-bright on the left.",
+            yaw: 0.6,
+            pitch: 0.08,
+            dist: 8.0,
+        },
+        TourStop {
+            title: "JET AXIS",
+            line: "Along the spin axis — where the phenomenological jet is launched.",
+            yaw: -0.6,
+            pitch: 0.9,
+            dist: 16.0,
+        },
+        TourStop {
+            title: "FAR SURVEY",
+            line: "Pull back: the full disk, its lensed far side, and the shadow inside.",
+            yaw: 2.2,
+            pitch: 0.3,
+            dist: 35.0,
+        },
+    ]
 }
 
 #[cfg(test)]
@@ -735,4 +843,50 @@ mod tests {
             r.disk_radius_rs
         );
     }
+    #[test]
+    fn survey_measurement_between_pins() {
+        let p = test_params();
+        let b = CameraBasis::from_params(&p);
+        let screen = [0.0f32, 0.0, 1280.0, 720.0];
+        let center = b.project(screen, [0.0, 0.0, 0.0]).unwrap();
+        let mut a = classify_probe(&p, &b, screen, center);
+        let mut c = a.clone();
+        a.point = [0.0, 0.0, 0.0];
+        c.point = [3.0, 4.0, 0.0];
+        a.coord_period_s = Some(100.0);
+        c.coord_period_s = Some(40.0);
+        a.proper_period_s = Some(80.0);
+        c.proper_period_s = Some(30.0);
+        a.clock_rate = 0.5;
+        c.clock_rate = 0.25;
+        let m = survey_measurement(&a, &c, 6.63);
+        assert!((m.separation_rs - 5.0).abs() < 1e-9);
+        assert!(m.separation_km > 6e7);
+        assert_eq!(m.delta_coord_period_s, Some(60.0));
+        assert_eq!(m.delta_proper_period_s, Some(50.0));
+        assert_eq!(m.clock_ratio, Some(2.0));
+        assert!(m.delta_light_s > 0.0);
+    }
+
+    #[test]
+    fn pose_to_frame_point_centres_direction() {
+        let (yaw, pitch, dist) = pose_to_frame_point([6.0, 0.0, 0.0], 0.6, 0.16);
+        assert!((yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert!(pitch.abs() < 1e-6);
+        assert!((dist - 16.8).abs() < 1e-4);
+        let (yaw2, pitch2, dist2) = pose_to_frame_point([0.0, 0.0, 0.0], 0.6, 0.16);
+        assert_eq!((yaw2, pitch2), (0.6, 0.16));
+        assert_eq!(dist2, 3.0);
+    }
+
+    #[test]
+    fn tour_stops_are_well_formed() {
+        let stops = tour_stops();
+        assert_eq!(stops.len(), 6);
+        for s in &stops {
+            assert!(!s.title.is_empty() && !s.line.is_empty());
+            assert!(s.pitch.abs() <= 1.5 && s.dist >= 2.2 && s.dist <= 60.0);
+        }
+    }
+
 }

@@ -70,7 +70,7 @@ NuGet cache, docs, shared specs and screenshots:
 ```bash
 /media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
 /media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
-sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.4_amd64.deb
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.5_amd64.deb
 ```
 
 It installs a desktop-menu entry named **Event Horizon** (with a procedural icon in
@@ -106,6 +106,16 @@ the target and read its full explanation in the right-hand **SCI-FI TARGET** car
 be **Essential** or **Full** (adds diagonal shadow corners and outer-disk points); timings can
 be hidden from the canvas labels while remaining in the target card. The switch and density
 persist in the settings file. Screenshot: `screenshots/rust-v2-scifi-labels.png`.
+
+### Surveyor pins, fly-to and guided tour
+
+Click once to drop survey pin **A**, click again for pin **B** — a segmented measuring line
+shows their 3D separation, light-travel Δt, orbital-period differences and clock ratio, and
+the pins track their 3D points as you orbit. **Double-click** any point (or press `F`, or use
+Fly to A/B in the telemetry card) to fly the camera to it. Press `T` or **Start tour** for a
+guided flight (Overview → Photon Sphere → Polar Pass → ISCO → Jet Axis → Far Survey) with
+narration cards; Prev/Next/Stop live in the SCI-FI SCAN panel. Screenshot:
+`screenshots/rust-v2-tour.png`.
 
 ## Controls
 
