@@ -70,7 +70,7 @@ NuGet cache, docs, shared specs and screenshots:
 ```bash
 /media/ghost/Pride/event-horizon/package/build_deb.sh    # rebuilds the package
 /media/ghost/Pride/event-horizon/package/verify_deb.sh   # verifies it without installing
-sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.7_amd64.deb
+sudo dpkg -i /media/ghost/Pride/event-horizon/package/event-horizon_1.0.8_amd64.deb
 ```
 
 It installs a desktop-menu entry named **Event Horizon** (with a procedural icon in
@@ -118,6 +118,10 @@ narration cards; Prev/Next/Stop live in the SCI-FI SCAN panel. Screenshot:
 `screenshots/rust-v2-tour.png`.
 
 ### Photon sandbox, object lab, observer race and EHT panel
+Tracked-object details now live at the top of the right panel and update every frame;
+clicking a craft in the viewport selects it (click-to-spawn takes precedence when that tool
+is on). See REPORT-v2.md.
+
 
 - **Photon sandbox**: enable the tool, drag in the viewport to aim, release to fire a photon
   integrated on exact Kerr geodesics; trails show capture/escape and equatorial crossings.

@@ -210,3 +210,10 @@ race insets, tour at Photon Sphere and the interceptor already ESCAPED; CPU smok
 - Telemetry fixes: GPU adapter name shortened/truncated (no more overlap), active-flare
   count now uses the real schedule (was an unbounded product), long values ellipsised.
 Verified: cargo test includes inclined-spawn and companion-deflection tests.
+
+## Tracked-object live telemetry + viewport selection (2026-12-06)
+
+Selected-craft summary moved to the top of the telemetry panel (live speed/distance/fuel/
+temperature/mode), full tracked card remains below; viewport clicks select the nearest craft
+within 22 px; click-to-spawn takes precedence over pinning; telemetry values are ellipsised
+and the GPU adapter name shortened so rows no longer overlap. Verified by live screenshot.

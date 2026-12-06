@@ -48,6 +48,7 @@ pub enum ObjKind {
     Hauler,
     Sail,
     Pod,
+    Gateway,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,7 +76,7 @@ pub struct ObjSpec {
     pub color: [u8; 3],
 }
 
-pub fn all_kinds() -> [ObjKind; 7] {
+pub fn all_kinds() -> [ObjKind; 8] {
     [
         ObjKind::Interceptor,
         ObjKind::Drone,
@@ -84,6 +85,7 @@ pub fn all_kinds() -> [ObjKind; 7] {
         ObjKind::Hauler,
         ObjKind::Sail,
         ObjKind::Pod,
+        ObjKind::Gateway,
     ]
 }
 
@@ -142,6 +144,15 @@ pub fn spec(kind: ObjKind) -> ObjSpec {
             gain: 0.06,
             init_factor: 1.0,
             color: [188, 140, 255],
+        },
+        ObjKind::Gateway => ObjSpec {
+            code: "PRD8",
+            name: "Gateway Glyph Prider8ck",
+            max_accel: 0.0016,
+            dv: 0.30,
+            gain: 0.09,
+            init_factor: 1.0,
+            color: [255, 200, 90],
         },
         ObjKind::Pod => ObjSpec {
             code: "POD",
@@ -543,6 +554,17 @@ mod tests {
         let t = o.hull_temp_k(0.6, 6500.0);
         assert!(t > 90.0 && t.is_finite());
         assert!(o.orbital_period_s(6.63).is_some());
+    }
+
+    #[test]
+    fn gateway_glyph_in_catalogue() {
+        let kinds = all_kinds();
+        assert_eq!(kinds.len(), 8);
+        assert!(kinds.contains(&ObjKind::Gateway));
+        let sp = spec(ObjKind::Gateway);
+        assert_eq!(sp.name, "Gateway Glyph Prider8ck");
+        assert_eq!(sp.code, "PRD8");
+        assert!(sp.max_accel > 0.0 && sp.dv > 0.0);
     }
 
     #[test]

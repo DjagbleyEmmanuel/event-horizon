@@ -639,6 +639,13 @@ impl App {
         self.start_cam_anim(CamPose { yaw, pitch, dist });
     }
 
+    pub fn spawn_gateway(&mut self) {
+        self.state.spawn_kind = 7;
+        self.state.spawn_mode = 0;
+        self.state.spawn_dist = 6.0;
+        self.spawn_at_disk();
+    }
+
     pub fn spawn_demo(&mut self) {
         self.state.spawn_kind = 0;
         self.state.spawn_mode = 0;
@@ -1500,6 +1507,61 @@ impl App {
                         );
                     }
                 }
+                ObjKind::Gateway => {
+                    // Gateway Glyph Prider8ck sigil: ring, vertical diameter,
+                    // outward chevrons, diagonal outer rays + inner ticks.
+                    let g = egui::Color32::from_rgb(255, 200, 90);
+                    let r = 13.0f32;
+                    painter.circle_stroke(anchor, r, egui::Stroke::new(1.8, g));
+                    painter.line_segment(
+                        [anchor + egui::vec2(0.0, -r), anchor + egui::vec2(0.0, r)],
+                        egui::Stroke::new(1.8, g),
+                    );
+                    painter.line_segment(
+                        [
+                            anchor + egui::vec2(-6.0, -r - 8.0),
+                            anchor + egui::vec2(0.0, -r - 15.0),
+                        ],
+                        egui::Stroke::new(1.8, g),
+                    );
+                    painter.line_segment(
+                        [
+                            anchor + egui::vec2(0.0, -r - 15.0),
+                            anchor + egui::vec2(6.0, -r - 8.0),
+                        ],
+                        egui::Stroke::new(1.8, g),
+                    );
+                    painter.line_segment(
+                        [
+                            anchor + egui::vec2(-6.0, r + 8.0),
+                            anchor + egui::vec2(0.0, r + 15.0),
+                        ],
+                        egui::Stroke::new(1.8, g),
+                    );
+                    painter.line_segment(
+                        [
+                            anchor + egui::vec2(0.0, r + 15.0),
+                            anchor + egui::vec2(6.0, r + 8.0),
+                        ],
+                        egui::Stroke::new(1.8, g),
+                    );
+                    for (dx, dy) in [
+                        (0.7071f32, 0.7071f32),
+                        (0.7071, -0.7071),
+                        (-0.7071, 0.7071),
+                        (-0.7071, -0.7071),
+                    ] {
+                        let d = egui::vec2(dx, dy);
+                        painter.line_segment(
+                            [anchor + d * (r + 5.0), anchor + d * (r + 19.0)],
+                            egui::Stroke::new(1.6, g),
+                        );
+                        painter.line_segment(
+                            [anchor + d * (r - 1.0), anchor + d * (r - 8.0)],
+                            egui::Stroke::new(1.4, g),
+                        );
+                    }
+                }
                 _ => {
                     let pts = [
                         anchor + dir2 * 10.0,
@@ -1877,7 +1939,7 @@ impl App {
 
         section(ui, "OBJECT LAB");
         egui::ComboBox::from_id_salt("spawn-kind")
-            .selected_text(crate::objects::spec(crate::objects::all_kinds()[(self.state.spawn_kind as usize).min(6)]).name)
+            .selected_text(crate::objects::spec(crate::objects::all_kinds()[(self.state.spawn_kind as usize).min(7)]).name)
             .show_ui(ui, |ui| {
                 for (i, k) in crate::objects::all_kinds().iter().enumerate() {
                     let sp = crate::objects::spec(*k);
@@ -1936,7 +1998,14 @@ impl App {
                 if ui
                     .selectable_label(
                         selected,
-                        format!("{} {} · {}", obj.code(), obj.name(), obj.status()),
+                        format!(
+                            "{} {} · {} · {:.2}c · {:.1}Rs",
+                            obj.code(),
+                            obj.name(),
+                            obj.status(),
+                            obj.speed_c(),
+                            obj.radius_m() / 2.0
+                        ),
                     )
                     .clicked()
                 {
@@ -2194,6 +2263,36 @@ impl App {
                 .strong(),
         );
         ui.add_space(6.0);
+        if let Some(sel_id) = self.selected_obj {
+            if let Some(obj) = self.objects.iter().find(|o| o.id == sel_id).cloned() {
+                let spec = crate::objects::spec(obj.kind);
+                let col =
+                    egui::Color32::from_rgb(spec.color[0], spec.color[1], spec.color[2]);
+                ui.label(
+                    egui::RichText::new(format!(
+                        "▸ {} {} · {}",
+                        obj.code(),
+                        obj.name(),
+                        obj.status()
+                    ))
+                    .color(col)
+                    .size(10.5)
+                    .strong(),
+                );
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{:.2}c · {:.1} Rs · F {:.0}% · T {:.0}K · {}",
+                        obj.speed_c(),
+                        obj.radius_m() / 2.0,
+                        obj.fuel_dv / spec.dv.max(1e-9) * 100.0,
+                        obj.hull_temp_k(self.state.spin as f64, self.state.temp as f64),
+                        crate::objects::mode_name(obj.mode)
+                    ))
+                    .color(TEXT)
+                    .size(9.5),
+                );
+            }
+        }
         for row in &self.telemetry {
             ui.horizontal(|ui| {
                 ui.add_sized(
@@ -2646,6 +2745,22 @@ impl App {
                     .size(11.0)
                     .strong(),
                 );
+                if obj.kind == crate::objects::ObjKind::Gateway {
+                    ui.label(
+                        egui::RichText::new(
+                            "“I, [Your Name], open this gate with mind, soul and heart.”",
+                        )
+                        .color(TEXT)
+                        .size(9.5)
+                        .italics(),
+                    );
+                    ui.label(
+                        egui::RichText::new("“Whatever passes through is mine to guide.”")
+                            .color(TEXT)
+                            .size(9.5)
+                            .italics(),
+                    );
+                }
                 let dv_total = spec.dv.max(1e-9);
                 let rows: Vec<(String, String)> = vec![
                     ("Velocity".into(), format!("{:.3} c", obj.speed_c())),
@@ -3078,6 +3193,24 @@ impl eframe::App for App {
                 let reading =
                     crate::annotations::classify_probe(&params, &basis, arr, [pos.x, pos.y]);
                 self.spawn_object_at(reading.point);
+            }
+        }
+        if pointer_clicked && !self.state.spawn_tool && !self.state.photon_tool {
+            if let Some(pos) = pointer_pos {
+                let basis = crate::annotations::CameraBasis::from_params(&params);
+                let arr = [screen.min.x, screen.min.y, screen.max.x, screen.max.y];
+                let mut best: Option<(f64, u64)> = None;
+                for obj in &self.objects {
+                    if let Some(sp) = basis.project(arr, obj.pos_rs()) {
+                        let d = ((sp[0] - pos.x).powi(2) + (sp[1] - pos.y).powi(2)).sqrt() as f64;
+                        if d < 22.0 && best.map(|(bd, _)| d < bd).unwrap_or(true) {
+                            best = Some((d, obj.id));
+                        }
+                    }
+                }
+                if let Some((_, id)) = best {
+                    self.selected_obj = Some(id);
+                }
             }
         }
         if self.state.race_mode && self.frame_count % 12 == 0 {

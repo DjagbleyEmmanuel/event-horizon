@@ -141,6 +141,8 @@ struct Cli {
     spawn_demo: bool,
     #[arg(long)]
     photon_demo: bool,
+    #[arg(long)]
+    gateway_demo: bool,
     #[arg(long, default_value_t = 50)]
     thread_budget: u32,
     #[arg(long)]
@@ -656,6 +658,7 @@ fn main() -> Result<()> {
     let start_tour = cli.tour;
     let spawn_demo = cli.spawn_demo;
     let photon_demo = cli.photon_demo;
+    let gateway_demo = cli.gateway_demo;
     let smoke = cli.smoke;
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -685,6 +688,9 @@ fn main() -> Result<()> {
             }
             if photon_demo {
                 app.fire_demo_photon();
+            }
+            if gateway_demo {
+                app.spawn_gateway();
             }
             Ok(Box::new(app))
         }),
